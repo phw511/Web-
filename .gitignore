@@ -1,15 +1,24 @@
+# Python
 __pycache__/
 *.pyc
 .venv/
-data/
-evidence/
-evidence.anchor.json
-*.anchor.json
+
+# Node
 node_modules/
-dist/
-.env
-sim_out/
-lab_out/
-.rollback_drill/
-snapshots/
+
+# 运行期产物 —— 只匹配仓库根目录，避免误伤同名源码包
+# （曾因 `evidence/` 未锚定，把 webvuln/evidence/*.py 一起忽略掉）
+/data/
+/evidence/
+/evidence.anchor.json
+/sim_out/
+/lab_out/
+/.rollback_drill/
+/snapshots/
+/dist/
+/frontend/dist/
+
+# 其余零散产物
+*.anchor.json
 *.bak-*
+.env
