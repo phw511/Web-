@@ -135,6 +135,7 @@ class AttackDecision(BaseModel):
     reason: str
     expected_result: str
     decision_source: str = "rule"              # rule / llm（M3b 接入真实 LLM 后区分）
+    cache_hit: bool = False                  # LLM 决策缓存命中标记
 
 
 class ApprovalRecord(BaseModel):
@@ -167,6 +168,11 @@ class EvidenceRecord(BaseModel):
     # 运行身份（计划书 5.2）：默认空串表示"旧版记录"，哈希计算时该字段不入链，
     # 保证升级后老证据链仍能通过 verify()。
     app_version: str = ""
+    payload_ciphertext: str = ""
+    payload_nonce: str = ""
+    wrapped_key: str = ""
+    wrapped_key_nonce: str = ""
+    encryption_key_id: str = ""
 
 
 class Conclusion(BaseModel):

@@ -75,7 +75,14 @@
 | 单目标检测总时长 | ≤ 300s | `BudgetGuard.check_time` |
 | 单目标攻击请求 | ≤ 50 条 | `EgressGateway.send_attack` |
 | 全局攻击并发 | ≤ 2 | `BudgetGuard.acquire_slot` |
-| 依赖 | 仅 fastapi/uvicorn/pydantic/requests/httpx + pytest | `requirements.txt` |
+| 依赖 | 仅 fastapi/uvicorn/pydantic/requests/httpx/cryptography + pytest | `requirements.txt` |
+| 依赖方向 | interfaces → application → contracts/models；infrastructure 只被组合根引用 | `tests/test_architecture.py`（AST 守卫） |
+| 真值集 | TP/FP/FN/TN 四项必须为实测数字，不得以 `null` 交付 | `eval/truth-set-lab.json`（13 条：5 正 + 8 负） |
+| 并发安全 | 多线程并发写不得丢数据，证据链并发后仍须 `verify()` 通过 | `tests/test_concurrency.py` |
+| 证据完整性 | 篡改、尾部截断、同长度替换都必须被 `verify()` 发现 | `tests/test_evidence_anchor.py` |
+| 安全默认值 | 出厂默认密钥必须让 Web 服务拒绝启动 | `tests/test_security_defaults.py` |
+| 授权范围 | 路径含 `..`（含多重百分号编码）一律判越权 | `tests/test_egress_hardening.py` |
+| 出口 IP | 校验过的 IP 必须是实际建连的 IP；不得读环境代理 | `tests/test_egress_hardening.py` |
 | 证据完整性 | 哈希链不可篡改，篡改必被 `verify()` 发现 | `evidence/store.py` |
 
 ## 7. 变更记录
@@ -84,3 +91,6 @@
 |---|---|
 | 0.1.0 | 四段闭环 MVP：SQLi 单类全链路、双人审批、哈希链、Web/CLI 双入口 |
 | 0.2.0 | 补预算四项强制、app_version、manifest 逐条索引；审批角色下沉；LLM Agent 可插拔骨架；修复 `test_budget` 密码 bug |
+| 1.0.0 | **完成态交付**。① 分层重构：新增 `application`（`ScanService`/`EvaluationService`）与 `infrastructure`（`repositories`/`transport`），`container.py` 退化为门面，装配集中到 `bootstrap.py`；SQL 与装配各只一处，`test_architecture.py` 以 AST 守卫依赖方向。② 真值集闭环：内置离线靶场（标准库 HTTP 服务，源码级真值）+ `EvaluationService` 计算 TP/FP/FN/TN，实测 TP=5/FP=0/FN=0/TN=5（P=R=100%），FN/TN 不再是 `null`。③ 证据加密（AES-256-GCM 信封，DEK+KEK）与结论签名（Ed25519）端到端跑通。④ 前端统计页（零依赖内联 SVG）。⑤ `scripts/rollback.py` 一键回滚演练。⑥ 测试 35 → 73 条（16 文件），全绿。⑦ 修复 `truth_entries.exists` 列名冲突、`execute_approved` 传 dict 崩溃、IDOR/配置攻击函数漏注册 |
+| 1.0.2 | **结论正确性与真值可信度**（不加功能）。第二轮复核查出 4 类缺陷：① `config_probe` 判据含 `"="`，任何返回 200 的 HTML 页面都判 `matched=True`，进而被标成 `CONFIRMED`/`REPRODUCED`——改为按路径选文件特有特征短语；② 判定口径三处不一致（检测器 20%+复验、SQLi 攻击 20% 无复验、IDOR 15%）——载荷与判定统一到 `contracts/verdict.py`；③ 靶场按检测器载荷字面量分支，`TP=5/FP=0` 是同源自证——靶场改为真 SQLite 查询 / 真模板渲染 / 真 `normpath` 路径拼接，等价载荷同样命中；④ 锚点与链同库且删除即退回"首次运行"——锚点外置到证据目录之外并 Ed25519 签名。真值集 13 → 15 条（5 正 + 10 负），测试 106 → 164 条（27 文件）。详见 `docs/AUDIT-round2-2026-12-08.md`、`ADR-0012` |
+| 1.0.1 | **缺陷修复**（不加功能）。复核 v1.0.0 查出 6 个代码级缺陷并全部修复：① 并发写丢数据（8 线程 480 条只落 84）与证据链分叉（120 条只写 29 且 `verify()`=False）——`Database` 加 `RLock` + WAL，`append()` 整体持锁；② 默认 JWT 密钥可伪造 `role=admin` 令牌——Web 入口拒绝启动；③ 授权路径 `/api/../admin` 等 5 条可绕——解码到不动点并按段拒绝 `..`；④ SSRF 的 TOCTOU 与环境代理绕过——`send_pinned()` 钉住已校验 IP，默认 `trust_env=False`；⑤ SQLi 检测器把 `"mysql"` 当报错特征、布尔判定无对照——删裸产品名，布尔候选要求重放响应逐字节相同；⑥ 哈希链不防尾部截断——新增 `evidence_anchor` 表。真值集扩容到 13 条（5 正 + 8 负，新增"非定制负样本"与 `doc` 惰性参数），测试 73 → 106 条（23 文件）。详见 `docs/AUDIT-2026-12-08.md`、`ADR-0011` |

@@ -1,14 +1,17 @@
 """命令行入口：与 Web 层调用同一 Container，结果可互证（计划书 2.3）。
 
-用法:
+典型用法:
   python -m webvuln.cli init-db
   python -m webvuln.cli create-user -u admin -p admin123 -r admin
-  python -m webvuln.cli serve
-  python -m webvuln.cli scan --target <target_id> --user admin
-  python -m webvuln.cli replay --scan <scan_id>
-  python -m webvuln.cli report --scan <scan_id> --format md
+  python -m webvuln.cli register-target --url http://127.0.0.1:9000 --param q=book --user sub1 --allow-private
+  python -m webvuln.cli approve-target --id tgt-xxx --user app1 --reason "授权材料齐全" --allow-private
+  python -m webvuln.cli scan --target tgt-xxx --user sub1
+  python -m webvuln.cli truth-load --file eval/truth-set-lab.json
+  python -m webvuln.cli truth-eval --scan scan-xxx --benchmark lab
+  python -m webvuln.cli lab-eval --out ./lab_out --with-crypto   # 一键：靶场→扫描→真值指标
+  python -m webvuln.cli sim-demo --out ./sim_out                 # 离线模拟，不触网
+  python -m webvuln.cli report --scan scan-xxx --format md
   python -m webvuln.cli verify-evidence
-  python -m webvuln.cli sim-demo --out <dir>   # 离线模拟 + 可视化/文本导出
 """
 from __future__ import annotations
 
@@ -21,56 +24,220 @@ from webvuln.container import Container
 from webvuln.models.schemas import Role
 
 
-def main() -> None:
+def _parse_params(pairs: list[str] | None) -> dict[str, str]:
+    params: dict[str, str] = {}
+    for pair in pairs or []:
+        if "=" not in pair:
+            raise SystemExit(f"--param 需要 KEY=VAL 形式，收到: {pair}")
+        key, value = pair.split("=", 1)
+        params[key] = value
+    return params
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="webvuln")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init-db")
-    cu = sub.add_parser("create-user")
-    cu.add_argument("-u", "--username", required=True)
-    cu.add_argument("-p", "--password", required=True)
-    cu.add_argument("-r", "--role", default="admin", choices=[r.value for r in Role])
+
+    create_user = sub.add_parser("create-user")
+    create_user.add_argument("-u", "--username", required=True)
+    create_user.add_argument("-p", "--password", required=True)
+    create_user.add_argument("-r", "--role", default="admin",
+                             choices=[role.value for role in Role])
+
     sub.add_parser("serve")
-    sc = sub.add_parser("scan")
-    sc.add_argument("--target", required=True)
-    sc.add_argument("--user", default="cli")
-    rp = sub.add_parser("replay")
-    rp.add_argument("--scan", required=True)
-    rt = sub.add_parser("report")
-    rt.add_argument("--scan", required=True)
-    rt.add_argument("--format", default="md", choices=["json", "md", "html"])
+
+    register = sub.add_parser("register-target", help="注册目标（提交人身份）")
+    register.add_argument("--url", required=True)
+    register.add_argument("--scope", action="append", help="可重复，默认 /")
+    register.add_argument("--param", action="append", help="基础参数 KEY=VAL，可重复")
+    register.add_argument("--user", default="cli-submitter")
+    register.add_argument("--justification", default="CLI 注册")
+    register.add_argument("--allow-private", action="store_true",
+                          help="允许内网/回环目标（本地靶场需要）")
+
+    approve = sub.add_parser("approve-target", help="批准目标（审批人身份）")
+    approve.add_argument("--id", required=True)
+    approve.add_argument("--user", default="cli-approver")
+    approve.add_argument("--reason", required=True)
+    approve.add_argument("--allow-private", action="store_true")
+
+    scan = sub.add_parser("scan")
+    scan.add_argument("--target", required=True)
+    scan.add_argument("--user", default="cli")
+
+    replay = sub.add_parser("replay")
+    replay.add_argument("--scan", required=True)
+
+    report = sub.add_parser("report")
+    report.add_argument("--scan", required=True)
+    report.add_argument("--format", default="md", choices=["json", "md", "html"])
+
     sub.add_parser("verify-evidence")
+
+    truth_load = sub.add_parser("truth-load", help="导入真值集")
+    truth_load.add_argument("--file", required=True)
+    truth_load.add_argument("--benchmark", default="")
+
+    truth_eval = sub.add_parser("truth-eval", help="对某次扫描算 TP/FP/FN/TN")
+    truth_eval.add_argument("--scan", required=True)
+    truth_eval.add_argument("--benchmark", default="")
+
+    lab_eval = sub.add_parser("lab-eval", help="离线靶场一键评测（不联网、不需要 Docker）")
+    lab_eval.add_argument("--out", default="./lab_out")
+    lab_eval.add_argument("--with-crypto", action="store_true",
+                          help="同时验证证据加密与结论签名")
+
+    lab_serve = sub.add_parser("lab-serve", help="只启动离线靶场，便于手工验证")
+    lab_serve.add_argument("--port", type=int, default=9000)
 
     sim = sub.add_parser("sim-demo")
     sim.add_argument("--out", default="./sim_out",
                      help="输出目录（写入 report.html/txt/md/json）")
 
-    args = parser.parse_args()
-    c = Container(load_settings())
+    return parser
 
-    if args.cmd == "init-db":
-        print("数据库已初始化:", c.settings.db_path)
-    elif args.cmd == "create-user":
-        c.users.create(args.username, args.password, Role(args.role))
-        print("用户已创建:", args.username)
-    elif args.cmd == "serve":
-        import uvicorn
-        uvicorn.run("webvuln.web.app:app", host="0.0.0.0", port=8000, reload=True)
-    elif args.cmd == "scan":
-        print(json.dumps(c.pipeline.run_scan(args.target, args.user), ensure_ascii=False))
-    elif args.cmd == "replay":
-        print(json.dumps(c.pipeline.replay(args.scan), ensure_ascii=False, indent=2))
-    elif args.cmd == "report":
-        print(c.reporter.render(args.scan, args.format))
-    elif args.cmd == "verify-evidence":
-        print(json.dumps(c.evidence.manifest(), ensure_ascii=False, indent=2))
-    elif args.cmd == "sim-demo":
-        from webvuln.sim.runner import run_simulation
-        res = run_simulation(os.path.abspath(args.out))
-        print(json.dumps({
-            "scan_id": res["scan_id"], "target_id": res["target_id"],
-            "metrics": res["metrics"], "outputs": res["outputs"],
-        }, ensure_ascii=False, indent=2))
+
+def main() -> None:
+    args = build_parser().parse_args()
+    container = _container_if_needed(args.cmd)
+    _HANDLERS[args.cmd](args, container)
+
+
+# --------------------------------------------------------------------------- 各命令
+def _cmd_init_db(args, container: Container) -> None:
+    print("数据库已初始化:", container.settings.db_path)
+
+
+def _cmd_create_user(args, container: Container) -> None:
+    container.users.create(args.username, args.password, Role(args.role))
+    print("用户已创建:", args.username)
+
+
+def _cmd_serve(args, container: Container) -> None:
+    import uvicorn
+
+    uvicorn.run("webvuln.web.app:app", host="0.0.0.0", port=8000, reload=True)
+
+
+def _cmd_register_target(args, container: Container) -> None:
+    registration = container.authorizer.submit_target(
+        args.user, args.url, args.scope or ["/"], _parse_params(args.param),
+        args.justification, allow_private=args.allow_private,
+    )
+    print(json.dumps({
+        "id": registration.id, "url": registration.url,
+        "status": registration.status.value, "allow_private": registration.allow_private,
+    }, ensure_ascii=False, indent=2))
+
+
+def _cmd_approve_target(args, container: Container) -> None:
+    record = container.authorizer.approve_target(
+        args.user, args.id, args.reason, allow_private=args.allow_private,
+    )
+    print(json.dumps(record.model_dump(mode="json"), ensure_ascii=False, indent=2))
+
+
+def _cmd_scan(args, container: Container) -> None:
+    print(json.dumps(container.pipeline.run_scan(args.target, args.user),
+                     ensure_ascii=False))
+
+
+def _cmd_replay(args, container: Container) -> None:
+    print(json.dumps(container.pipeline.replay(args.scan), ensure_ascii=False, indent=2))
+
+
+def _cmd_report(args, container: Container) -> None:
+    print(container.reporter.render(args.scan, args.format))
+
+
+def _cmd_verify_evidence(args, container: Container) -> None:
+    print(json.dumps(container.evidence.manifest(), ensure_ascii=False, indent=2))
+
+
+def _cmd_truth_load(args, container: Container) -> None:
+    benchmark = args.benchmark or "lab"
+    count = container.evaluations.load_truth_file(args.file, benchmark)
+    print(f"真值集已导入: benchmark={benchmark} entries={count}")
+
+
+def _cmd_truth_eval(args, container: Container) -> None:
+    result = container.evaluations.evaluate(args.scan, args.benchmark or None)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _cmd_lab_eval(args, container: Container) -> None:
+    from webvuln.lab.runner import run_lab_evaluation
+
+    result = run_lab_evaluation(os.path.abspath(args.out), with_crypto=args.with_crypto)
+    print(json.dumps({
+        "scan_id": result["scan_id"],
+        "candidates": result["scan"]["candidates"],
+        "pending_approval": result["scan"]["pending_approval"],
+        "metrics": result["metrics"],
+        "expected": result["expected"],
+        "expected_match": result["expected_match"],
+        "evidence_verified": result["manifest"]["verified"],
+        "evidence_records": result["manifest"]["record_count"],
+        "protection": result["manifest"]["protection"],
+        "signatures_valid": result["manifest"]["signatures_valid"],
+        "outputs": result["outputs"],
+    }, ensure_ascii=False, indent=2))
+
+
+def _cmd_lab_serve(args, container: Container) -> None:
+    import time
+
+    from webvuln.lab.target import LabServer
+    from webvuln.lab.truth import BASE_PARAMS
+
+    with LabServer(port=args.port) as lab:
+        print(f"离线靶场已启动: {lab.url}")
+        print("基础参数:", json.dumps(BASE_PARAMS, ensure_ascii=False))
+        print("按 Ctrl+C 结束")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\n已停止")
+
+
+def _cmd_sim_demo(args, container: Container) -> None:
+    from webvuln.sim.runner import run_simulation
+
+    result = run_simulation(os.path.abspath(args.out))
+    print(json.dumps({
+        "scan_id": result["scan_id"], "target_id": result["target_id"],
+        "metrics": result["metrics"], "outputs": result["outputs"],
+    }, ensure_ascii=False, indent=2))
+
+
+_HANDLERS = {
+    "init-db": _cmd_init_db,
+    "create-user": _cmd_create_user,
+    "serve": _cmd_serve,
+    "register-target": _cmd_register_target,
+    "approve-target": _cmd_approve_target,
+    "scan": _cmd_scan,
+    "replay": _cmd_replay,
+    "report": _cmd_report,
+    "verify-evidence": _cmd_verify_evidence,
+    "truth-load": _cmd_truth_load,
+    "truth-eval": _cmd_truth_eval,
+    "lab-eval": _cmd_lab_eval,
+    "lab-serve": _cmd_lab_serve,
+    "sim-demo": _cmd_sim_demo,
+}
+
+# 这些命令不需要（也不应该）先建数据库/装配容器
+_NO_CONTAINER = {"lab-eval", "lab-serve"}
+
+
+def _container_if_needed(cmd: str) -> Container | None:
+    if cmd in _NO_CONTAINER:
+        return None
+    return Container(load_settings())
 
 
 if __name__ == "__main__":

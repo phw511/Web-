@@ -2,11 +2,23 @@
 
 选 sqlite3 标准库而非 ORM：减少依赖、满足"干净环境无手工修补"验收；
 表结构即契约，schema 内联于本文件便于评审。
+
+并发模型（v1.0.1 修正）：
+- 单个 `sqlite3.Connection` 被所有线程共享，**必须在锁内使用**；
+  sqlite3 的 `check_same_thread=False` 只是"允许"跨线程，不做任何互斥，
+  无锁并发会出现 `InterfaceError: bad parameter or other API misuse`
+  与静默丢写（v1.0.0 实测 8 线程 480 条只落库 84 条）。
+- 用 `threading.RLock`：仓储层存在"读一次再写一次"的组合调用，
+  可重入锁避免同一线程内嵌套加锁自锁。
+- 开 WAL + busy_timeout：让读不阻塞写、写冲突时等待而不是立刻抛
+  `database is locked`。这两项是跨进程/跨连接场景的兜底，锁只解决进程内。
 """
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
+from webvuln.db.migrations import run_migrations
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -55,6 +67,7 @@ CREATE TABLE IF NOT EXISTS decisions(
   reason TEXT NOT NULL,
   expected_result TEXT NOT NULL,
   decision_source TEXT NOT NULL,
+  cache_hit INTEGER NOT NULL DEFAULT 0,
   risk_level TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
@@ -83,6 +96,9 @@ CREATE TABLE IF NOT EXISTS conclusions(
   signature_note TEXT DEFAULT '',
   signed_by TEXT,
   signed_at TEXT,
+  signature TEXT NOT NULL DEFAULT '',
+  signature_key_id TEXT NOT NULL DEFAULT '',
+  signed_payload_hash TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS evidence_index(
@@ -91,27 +107,87 @@ CREATE TABLE IF NOT EXISTS evidence_index(
   kind TEXT NOT NULL,
   hash TEXT NOT NULL,
   prev_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  scan_seq INTEGER,
+  encrypted INTEGER NOT NULL DEFAULT 0,
+  signature TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS decision_cache(
+  cache_key TEXT PRIMARY KEY,
+  response_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS truth_entries(
+  id TEXT PRIMARY KEY,
+  benchmark TEXT NOT NULL,
+  vuln_type TEXT NOT NULL,
+  endpoint TEXT NOT NULL,
+  parameter TEXT NOT NULL DEFAULT '',
+  is_vulnerable INTEGER NOT NULL,    -- 0/1；列名不用 exists（SQL 关键字）
+  notes TEXT NOT NULL DEFAULT '',
+  UNIQUE(benchmark, vuln_type, endpoint, parameter)
+);
+CREATE TABLE IF NOT EXISTS evaluation_runs(
+  id TEXT PRIMARY KEY,
+  scan_id TEXT NOT NULL,
+  benchmark TEXT NOT NULL,
+  metrics_json TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+-- v1.0.1 的锚点表。v1.0.2 起锚点改为"证据目录之外的独立文件 + Ed25519 签名"
+-- （见 webvuln/evidence/anchor.py），因为同库存储挡不住"能改链也能改这张表"的攻击者。
+-- 表保留不删：删表是破坏性迁移，且旧库升级后仍可能需要读回历史锚点。
+CREATE TABLE IF NOT EXISTS evidence_anchor(
+  chain_path TEXT PRIMARY KEY,       -- 以链文件路径区分多套证据链
+  head_hash TEXT NOT NULL,           -- 链头哈希
+  record_count INTEGER NOT NULL,     -- 已确认写入的记录数
+  updated_at TEXT NOT NULL
 );
 """
 
 
 class Database:
+    """线程安全的 SQLite 门面：所有语句都在同一把可重入锁内执行。"""
+
     def __init__(self, path: str):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.path = path
+        self._lock = threading.RLock()
+        self.conn = sqlite3.connect(
+            path, check_same_thread=False, timeout=30.0,
+            isolation_level=None,   # 自己管事务边界，避免隐式事务与 DDL 打架
+        )
         self.conn.row_factory = sqlite3.Row
-        self.conn.executescript(SCHEMA)
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA busy_timeout=30000")
+            self.conn.execute("PRAGMA synchronous=NORMAL")
+            self.conn.executescript(SCHEMA)
+            run_migrations(self.conn)
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
-        cur = self.conn.execute(sql, params)
-        self.conn.commit()
-        return cur
+        with self._lock:
+            cur = self.conn.execute(sql, params)
+            return cur
+
+    def executemany(self, sql: str, seq) -> sqlite3.Cursor:
+        with self._lock:
+            return self.conn.executemany(sql, seq)
 
     def query(self, sql: str, params: tuple = ()) -> list[dict]:
-        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        with self._lock:
+            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
 
     def one(self, sql: str, params: tuple = ()) -> dict | None:
-        row = self.conn.execute(sql, params).fetchone()
-        return dict(row) if row else None
+        with self._lock:
+            row = self.conn.execute(sql, params).fetchone()
+            return dict(row) if row else None
+
+    def script(self, sql: str) -> None:
+        with self._lock:
+            self.conn.executescript(sql)
+
+    def close(self) -> None:
+        with self._lock:
+            self.conn.close()

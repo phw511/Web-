@@ -8,6 +8,14 @@
       </select>
       <button @click="run" :disabled="!targetId">执行检测→决策→攻击→复核</button>
       <pre v-if="result">{{ result }}</pre>
+      <p v-if="metrics" class="metrics">
+        指标：TP={{ metrics.TP }} FP={{ metrics.FP }}
+        FN={{ metrics.FN === null ? '未度量' : metrics.FN }}
+        TN={{ metrics.TN === null ? '未度量' : metrics.TN }}
+        精确率={{ metrics.PRECISION === null ? '未度量' : (metrics.PRECISION * 100).toFixed(1) + '%' }}
+        召回率={{ metrics.RECALL === null ? '未度量' : (metrics.RECALL * 100).toFixed(1) + '%' }}
+        <span v-if="metrics.benchmark">（真值集：{{ metrics.benchmark }}）</span>
+      </p>
       <p v-if="err" style="color:#dc2626">{{ err }}</p>
     </div>
     <div class="card" v-if="scanId">
@@ -29,7 +37,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { req, post } from '../api'
 const targets = ref([]), targetId = ref(''), result = ref(''), scanId = ref('')
-const conclusions = ref([]), err = ref('')
+const conclusions = ref([]), metrics = ref(null), err = ref('')
 const role = computed(() => localStorage.getItem('role'))
 // 只有 signer/admin 显示签署按钮（INCONCLUSIVE 不可签署，由后端强制）
 const canSign = computed(() => ['signer', 'admin'].includes(role.value))
@@ -41,6 +49,9 @@ async function run() {
     result.value = JSON.stringify(r, null, 2)
     scanId.value = r.scan_id
     conclusions.value = await req('/conclusions?scan_id=' + scanId.value)
+    // 指标与报告同源（reporter.summary），避免前端另算一套口径
+    const report = await req(`/reports/${scanId.value}?format=json`)
+    metrics.value = report.metrics
   } catch (e) { err.value = e.message }
 }
 async function sign(id) {

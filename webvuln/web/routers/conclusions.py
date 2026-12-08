@@ -17,14 +17,8 @@ class SignIn(BaseModel):
 def list_conclusions(scan_id: str | None = None,
                      user: dict = Depends(get_current_user),
                      c: Container = Depends(get_container)):
-    if scan_id:
-        return c.db.query(
-            "SELECT con.*, c.vuln_type, c.parameter, c.scan_id FROM conclusions con"
-            " JOIN candidates c ON c.id = con.candidate_id WHERE c.scan_id=?"
-            " ORDER BY con.created_at", (scan_id,))
-    return c.db.query(
-        "SELECT con.*, c.vuln_type, c.parameter, c.scan_id FROM conclusions con"
-        " JOIN candidates c ON c.id = con.candidate_id ORDER BY con.created_at DESC")
+    # 查询收归仓储：路由只做鉴权与转发（同一口径只有一份实现）
+    return c.conclusions.list(scan_id)
 
 
 @router.post("/{conclusion_id}/sign")

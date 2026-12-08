@@ -1,12 +1,12 @@
 """检测引擎：按类型调度检测器，产出候选。不感知 Agent 与攻击。"""
 from __future__ import annotations
 
-from webvuln.contracts.detector import BaseDetector
+from webvuln.contracts.detector import BaseDetector, DetectorEngineContract
 from webvuln.authz.egress import EgressGateway
 from webvuln.models.schemas import FindingCandidate, HttpSpec, TargetRegistration
 
 
-class DetectorEngine:
+class DetectorEngine(DetectorEngineContract):
     def __init__(self, gateway: EgressGateway, detectors: list[BaseDetector]):
         self.gateway = gateway
         self.detectors = detectors

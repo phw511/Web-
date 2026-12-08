@@ -23,3 +23,15 @@ class BaseDetector(ABC):
         scan_id: str,
     ) -> list[FindingCandidate]:
         """对授权目标执行检测。所有出站请求必须经 gateway.send()。"""
+
+
+class DetectorEngineContract(ABC):
+    """检测编排契约：应用层只依赖"能产出候选"，不依赖具体检测器集合。
+
+    这样 `application/` 不再 import `detector/` 的实现，
+    新增检测器只改组合根，编排层零改动。
+    """
+
+    @abstractmethod
+    def run(self, target: TargetRegistration, scan_id: str) -> list[FindingCandidate]:
+        """对单个已授权目标跑全部检测器，返回候选列表。"""

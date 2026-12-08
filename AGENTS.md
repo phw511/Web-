@@ -33,7 +33,7 @@
 .\.venv\Scripts\python.exe -m pytest tests/test_detector_judgment.py -q
 
 # 2) 改了编排/授权/预算/证据：全量
-.\.venv\Scripts\python.exe -m pytest -q          # 必须 35 passed（或更多）
+.\.venv\Scripts\python.exe -m pytest -q          # 必须 164 passed（或更多，只增不减）
 
 # 3) 改了出站/攻击相关：额外跑离线演示，确认闭环没断
 .\.venv\Scripts\python.exe -m webvuln.cli sim-demo --out .\sim_out

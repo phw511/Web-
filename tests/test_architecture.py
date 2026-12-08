@@ -1,0 +1,100 @@
+"""分层与依赖方向的自动化守卫。
+
+`docs/conventions/code-style.md` 第 1 节写了"谁可以 import 谁"，
+但写在文档里的规则迟早会被违反。本文件把它变成可执行断言：
+违反依赖方向 → 测试失败 → 提交被拦。
+
+只检查模块顶层 import（`col_offset == 0`），
+`if TYPE_CHECKING:` 里的类型引用不算运行时依赖，允许存在。
+"""
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "webvuln"
+
+# 层 → 禁止 import 的模块前缀（顶层 import 生效）
+FORBIDDEN = {
+    "application": (
+        "webvuln.detector", "webvuln.attacker", "webvuln.agent",
+        "webvuln.evidence", "webvuln.web", "webvuln.report", "webvuln.bootstrap",
+        "webvuln.container", "requests",
+    ),
+    "contracts": (
+        "webvuln.detector", "webvuln.attacker", "webvuln.agent", "webvuln.authz",
+        "webvuln.db", "webvuln.evidence", "webvuln.report", "webvuln.web",
+        "webvuln.application", "webvuln.bootstrap", "requests", "fastapi",
+    ),
+    "detector": ("requests", "socket", "webvuln.pipeline", "webvuln.web"),
+    "report": ("webvuln.detector", "webvuln.attacker", "webvuln.web"),
+}
+
+
+def _top_level_imports(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for node in tree.body:                      # 只看顶层语句
+        if isinstance(node, ast.Import):
+            modules += [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.append(node.module)
+    return modules
+
+
+def _layer_files(layer: str) -> list[Path]:
+    directory = ROOT / layer
+    return sorted(directory.rglob("*.py")) if directory.is_dir() else []
+
+
+@pytest.mark.parametrize("layer", sorted(FORBIDDEN))
+def test_layers_do_not_import_outward(layer):
+    violations = []
+    for path in _layer_files(layer):
+        for module in _top_level_imports(path):
+            for banned in FORBIDDEN[layer]:
+                if module == banned or module.startswith(banned + "."):
+                    violations.append(f"{path.relative_to(ROOT)} -> {module}")
+    assert not violations, f"{layer} 层出现越界依赖:\n" + "\n".join(violations)
+
+
+def test_reporter_holds_no_sql():
+    """报告层只消费仓储，不自己拼 SQL（否则口径迟早和仓储漂移）。"""
+    source = (ROOT / "report" / "reporter.py").read_text(encoding="utf-8")
+    assert "SELECT " not in source.upper()
+    assert "INSERT " not in source.upper()
+
+
+def test_web_routers_hold_no_sql():
+    routers = ROOT / "web" / "routers"
+    offenders = [
+        path.name for path in routers.glob("*.py")
+        if "SELECT " in path.read_text(encoding="utf-8").upper()
+    ]
+    assert not offenders, f"路由层不应写 SQL: {offenders}"
+
+
+def test_application_depends_on_contracts_only():
+    """应用层只认契约：不得 import 具体实现类。"""
+    offenders = []
+    for path in _layer_files("application"):
+        for module in _top_level_imports(path):
+            if module.startswith("webvuln.") and not (
+                module.startswith("webvuln.contracts")
+                or module.startswith("webvuln.models")
+                or module.startswith("webvuln.infrastructure")
+                or module.startswith("webvuln.application")
+                or module.startswith("webvuln.config")
+            ):
+                offenders.append(f"{path.name} -> {module}")
+    assert not offenders, "应用层越界依赖:\n" + "\n".join(offenders)
+
+
+def test_composition_root_is_the_only_place_that_knows_implementations():
+    """组合根必须显式装配：Container 自身不再逐个 new 组件。"""
+    container = (ROOT / "container.py").read_text(encoding="utf-8")
+    assert "build_components" in container
+    assert "RequestsTransport(" not in container
+    assert "SQLiDetector(" not in container

@@ -9,7 +9,7 @@ v0.2.0：并发上限（计划书第 9 章"全局攻击函数调用并发 ≤2"�
 """
 from __future__ import annotations
 
-from webvuln.contracts.attack import AttackRegistry
+from webvuln.contracts.attack import AttackExecutorContract, AttackRegistry
 from webvuln.contracts.budget import BudgetGuardContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.authz.egress import EgressGateway
@@ -18,7 +18,7 @@ from webvuln.models.schemas import (
 )
 
 
-class AttackExecutor:
+class AttackExecutor(AttackExecutorContract):
     def __init__(self, registry: AttackRegistry, gateway: EgressGateway,
                  evidence: EvidenceStore, budget: BudgetGuardContract | None = None):
         self.registry = registry

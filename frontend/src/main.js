@@ -6,13 +6,17 @@ import Targets from './views/Targets.vue'
 import Scans from './views/Scans.vue'
 import Approvals from './views/Approvals.vue'
 import Evidence from './views/Evidence.vue'
+import Stats from './views/Stats.vue'
 
+// 路由表：新增页面只改这里与 App.vue 的导航，组件本身不感知路由
 const routes = [
+  { path: '/', redirect: '/scans' },
   { path: '/login', component: Login },
   { path: '/targets', component: Targets },
   { path: '/scans', component: Scans },
   { path: '/approvals', component: Approvals },
   { path: '/evidence', component: Evidence },
+  { path: '/stats', component: Stats },
 ]
 const router = createRouter({ history: createWebHistory(), routes })
 router.beforeEach((to) => {

@@ -1,6 +1,174 @@
-# 变更清单（批次 1 代码 + 批次 2 文档）
+# 变更清单
+
+## v1.0.2（2026-12-08）：结论正确性与真值可信度
+
+> 基准：`Web--main-v1.0.1.zip`。
+> 实测：`164 passed`、`lab-eval` 得到 TP=5/FP=0/FN=0/TN=10、`rollback drill` 通过。
+> 审计过程见 `docs/AUDIT-round2-2026-12-08.md`，决策理由见 `ADR-0012`。
+
+这一版同样不加功能。v1.0.1 修的是"系统行为异常"的缺陷；这一版修的是
+**"系统照常运行、指标照常漂亮，但结论是错的"**那一类——只能靠读代码和构造反例发现。
+
+### 致命（会产出错误结论）
+
+| # | 缺陷 | 实测 | 修法 |
+|---|---|---|---|
+| E-01 | `config_probe` 的判据含 `"="` | 任何返回 200 的 HTML 页面都判 `matched=True`（每页都有 `class="x"`），进而被标记为 `CONFIRMED` / `REPRODUCED` | 按路径选"只在该文件里才会出现"的特征短语；通用语法字符不作证据 |
+| E-02 | 判定口径三处不一致 | 检测器 20%+复验、SQLi 攻击函数 20% 无复验、IDOR 15%。同一页面可同时得到"不是注入"与"已复现" | 载荷与判定统一到 `contracts/verdict.py`，四处调用同一函数 |
+
+### 严重（真值可信度 / 证据强度）
+
+| # | 缺陷 | 实测 | 修法 |
+|---|---|---|---|
+| E-03 | 靶场按检测器载荷字面量分支（`if "1'='1" in q`） | `TP=5/FP=0` 是同源自证；语义等价载荷 `' AND 1=1 -- ` 落不到同一分支 | 靶场改为真 SQLite 查询 / 真模板渲染 / 真 `normpath` 路径拼接 |
+| E-04 | 载荷缺尾部注释符 | `' AND '1'='1` 拼进 `LIKE '%{input}%'` 后变成 `'1'='1%'`，恒假；恒真恒假都返回 0 行 | 改为 `' AND '1'='1' -- `，注释掉模板残留 |
+| E-05 | 锚点与链同库 | 能改链的人通常也能改 `evidence_anchor` 表，两边一致即通过 | 锚点迁到证据目录之外的独立文件 + Ed25519 签名 |
+| E-06 | 删锚点文件即退回"首次运行" | 截断检测一句话绕过 | 只有空链允许无锚点；其余判失败，需显式 `rebuild()` |
+| E-07 | 回滚快照不含锚点 | "备份 → 继续写入 → 恢复"后 `verify()` 误报证据被篡改 | 快照/恢复包含 `evidence.anchor.json` |
+
+### 真值集与测试
+
+| 项 | v1.0.1 | v1.0.2 |
+|---|---|---|
+| 真值集条目 | 13（5 正 + 8 负） | **15（5 正 + 10 负）** |
+| TP / FP / FN / TN | 5 / 0 / 0 / 8 | **5 / 0 / 0 / 10** |
+| 测试 | 106 / 23 文件 | **164 / 27 文件** |
+
+新增两条 config 负样本（`.env`、`server-status` 均返回 404），使每种漏洞类型都有
+正负样本对照（`test_truth_set_covers_both_positive_and_negative_for_each_type` 守卫生效）。
+
+### 为什么精确率仍是 100%
+
+顺序是**先让误报暴露，再修掉误报**：靶场语义化后，`config_probe` 的 `"="` 判据
+在正常页面上立刻命中；旧关键字表在同一靶场上报出 4 个误报。先加严测试、再看指标。
+
+同时如实降级结论：`100%` 仍**不可外推到真实系统**——靶场与检测器同一作者，负样本
+10 条中有 7 条是同一页面的惰性参数（`lang`/`doc`），另外 3 条是 404 路径。这一条写在 `eval/truth-set.md` 与 `COMPLETION.md` §7。
+
+---
+
+## v1.0.1（2026-12-08）：缺陷修复
+
+> 基准：`Web--main-v1.0.0.zip`。
+> 实测：`106 passed`、`lab-eval` 得到 TP=5/FP=0/FN=0/TN=8、`rollback drill` 通过。
+> 完整审计过程与复现方法见 `docs/AUDIT-2026-12-08.md`，决策理由见 `ADR-0011`。
+
+这一版不加功能，只修 v1.0.0 复核出的缺陷。**它们不属于"环境缺失导致未验证"那一类**
+（无 Docker / 无 node / 无 API key），而是本机就能复现的功能性错误。
+
+### 致命（会丢数据 / 破坏核心承诺）
+
+| # | 缺陷 | 实测 | 修法 |
+|---|---|---|---|
+| D-01 | 共享 `sqlite3.Connection` 无互斥 | 8 线程 480 条只落库 **84** 条，7 个异常 | `RLock` 包住所有语句 + WAL + `busy_timeout` |
+| D-02 | `append()` 的 `prev_hash` 读改写非原子 | 6 线程 120 条只写入 **29** 条，`verify()`=**False** | `append()` 整体持锁，记录数增量维护 |
+| D-03 | `jwt_secret` 默认值被静默接受 | 用 `change-me-in-production` 可签出 `role=admin` 令牌并被接受 | `Settings.validate_security()` 在 Web 入口拒绝启动 |
+
+### 严重（可绕过的安全判定）
+
+| # | 缺陷 | 实测 | 修法 |
+|---|---|---|---|
+| D-04 | 授权范围用字符串前缀比较 | `/api/../admin`、`/api/..%2fadmin` 等 **5/5 全部放行** | `normalize_scope_path()`：解码到不动点 + 按段拒绝 `..` |
+| D-05 | SSRF 的 TOCTOU | 校验一次 IP、发包再解析一次；DNS 可在两次之间换答案 | `Transport.send_pinned()` 用 `pinned_dns` 钉住已校验 IP |
+| D-05b | 环境代理绕过 SSRF 校验 | 钉到 `127.0.0.1` 的请求仍被 `http_proxy` 转发到远端 | `RequestsTransport` 默认 `trust_env=False` |
+| D-06 | SQLi 检测器误报 | 页面写 "Powered by MySQL" 必误报；动态长度页面 **5/30** 次误报 | 删裸产品名关键字；布尔候选要求重放响应逐字节相同 |
+| D-07 | 哈希链不防尾部截断 | 10 条删到 6 条，`verify()` 仍 **True** | 新增 `evidence_anchor` 表（migration v2），`verify()` 比对 |
+
+### 工程
+
+| # | 缺陷 | 修法 |
+|---|---|---|
+| D-08 | 导入 `webvuln.web.app` 即建库建目录 | 改为 PEP 562 `__getattr__` 懒加载 |
+| D-09 | 基线请求在参数循环内重发 | 移到循环外，5 参数从 20 请求降到 7 |
+
+### 真值集与测试
+
+| 项 | v1.0.0 | v1.0.1 |
+|---|---|---|
+| 真值集条目 | 10（5 正 + 5 负） | **13（5 正 + 8 负）** |
+| TP / FP / FN / TN | 5 / 0 / 0 / 5 | **5 / 0 / 0 / 8** |
+| 测试 | 73 / 16 文件 | **106 / 23 文件** |
+
+新增非定制负样本（`docs/AUDIT-2026-12-08.md` M-01）：默认页带真实站点常见的
+`Powered by MySQL 8.0 · SQLite 3.42` 页脚与数据库说明侧栏，新增 `doc` 惰性参数。
+**有效性已验证**：用旧关键字表跑同一靶场，检测器报出 `q, page, id, lang, doc`，
+其中 4 个是误报；换新表后只剩 `q`。
+
+同时删除了一条虚的负样本（`idor` + `lang`——`IDORDetector.alt()` 根本不处理
+`"zh"` 这类值，这条 TN 从未被真正检验），改为 `doc="1"`（数字值，会被真的探到）。
+
+测试里写死的 `(5,0,0,5)`、`user_version == 1`、`len(entries) == 10` 全部改为读常量——
+真值集一扩容就误报，这正是"改测试让它变绿"的入口。
+
+### 兼容性
+
+- CLI 命令、HTTP API 路径、`Container` 属性名**全部不变**；
+- `Transport.send()` 仍是抽象方法，老实现与测试替身无需改动
+  （`send_pinned()` 是带默认实现的钩子）；
+- 数据库迁移自动升到 v2，旧库直接可用，不丢数据；
+- **唯一的行为变化**：未配置 `WEBVULN_JWT_SECRET` 时 Web 服务不再启动。
+
+---
+
+## v1.0.0（2026-12-08）：完成态
+
+> 基准：`Web--main-v0.3.0-intermediate.zip`（中间版）。
+> 实测：`73 passed`、`lab-eval` 得到 TP=5/FP=0/FN=0/TN=5、`rollback drill` 通过。
+> 证据见 `eval/evidence-2026-12-08.md`。
+
+### 一、先修掉的 3 个"包起来但跑不通"的缺陷
+
+中间版从未在本机跑过测试，解压后 `pytest` 直接崩：
+
+| # | 缺陷 | 表现 | 修法 |
+|---|---|---|---|
+| 1 | `truth_entries.exists` 用了 SQL 关键字做列名 | `Database()` 建表即 `OperationalError`，全项目起不来 | 列名改为 `is_vulnerable`（`db/database.py`、`db/migrations.py`） |
+| 2 | 中危"批准后执行"把 `candidates` 行 dict 传给攻击函数 | 一点"批准执行"就 `AttributeError`，中危永远无法验证 | `_as_candidate()` 统一转成 `FindingCandidate` |
+| 3 | `attacks/__init__.py` 漏登记 IDOR / 配置暴露攻击函数 | 检测器报了也只会 `candidate_suspended`，表现为漏报 | 补齐 5 个 `import` |
+
+另有 2 处"逻辑对但口径错"的修正：评测结果入库后未把 `metrics` 提层（报告 FN 永远 null）、
+`agent_mode=llm` 缺 provider 时静默退回规则 Agent（改为显式报错）。
+
+### 二、新增能力
+
+| 能力 | 落点 | 验证 |
+|---|---|---|
+| 真值集评测（TP/FP/FN/TN + 精确率/召回率） | `application/evaluation_service.py`、`infrastructure/repositories.py`（TruthRepository / EvaluationRunRepository） | `tests/test_evaluation.py`（7） |
+| 内置离线靶场（源码级真值，不依赖 Docker） | `webvuln/lab/{target,truth,runner}.py` | `tests/test_lab_end_to_end.py`（3） |
+| CLI：`register-target` / `approve-target` / `truth-load` / `truth-eval` / `lab-eval` / `lab-serve` | `webvuln/cli.py` | 手工实测（见 eval 证据） |
+| 前端统计页（零依赖内联 SVG：类型分布 + 状态环形图 + KPI） | `frontend/src/views/Stats.vue`、`main.js`、`App.vue` | 未编译（见 COMPLETION §7） |
+| 证据页展示 manifest（加密/签名/验签结果） | `frontend/src/views/Evidence.vue` | 同上 |
+| 回滚演练自动化（快照→篡改→恢复→校验） | `scripts/rollback.py` | `rollback.py drill` 实测通过 |
+| 演示密钥生成 | `webvuln/evidence/keygen.py` | `tests/test_evidence_protection.py`、`test_conclusion_signing.py` |
+
+### 三、分层重构（高内聚低耦合）
+
+| 变化 | 之前 | 现在 |
+|---|---|---|
+| 装配 | `container.py:38` 一行 300+ 字符的"上帝装配行" | `bootstrap.build_components()` 分步装配，`Container` 只做属性门面 |
+| 编排 | `pipeline.py` 同时做编排 + 写 SQL + 状态机 | `application/scan_service.py` 只编排；SQL 全部下沉到 `infrastructure/repositories.py` |
+| 依赖方向 | `pipeline` import `DetectorEngine`/`AttackExecutor` 具体类 | 只依赖 `contracts.detector.DetectorEngineContract`、`contracts.attack.AttackExecutorContract` |
+| 待签载荷 | 应用层 import `evidence/signer.py` | 上移到 `contracts/signing.py`（"签什么"唯一） |
+| 路由 | `approvals`/`conclusions`/`scans` 自己写 SQL | 一律走仓储，路由只做鉴权与转发 |
+| 守卫 | 靠人记规范 | `tests/test_architecture.py` 用 AST 静态检查（8 条） |
+
+兼容性：`webvuln/pipeline.py` 保留为 `ScanService` 的垫片；`Container` 的属性名
+（`c.pipeline`、`c.evidence`…）不变；对外 CLI/API 路径不变；旧测试 35 条继续全绿。
+
+### 四、版本与文档
+
+- 版本号统一 `1.0.0`（`config.py`、`__init__.py`、`evidence/store.py`、`frontend/package.json`）
+- 新增 ADR-0009（分层与组合根）、ADR-0010（离线靶场作真值来源）
+- 更新 `README.md`、`docs/COMPLETION.md`、`plan.md`、`global.md`、`tasks/`、`eval/truth-set.md`、
+  `release/rollback.md`、`design/spec/{contracts,data-model}.md`、`docs/conventions/code-style.md`
+- `中间版本说明.txt` 保留为历史记录（其"未完成"结论已被本版本取代）
+
+---
+
+## v0.2.0（历史）：批次 1 代码 + 批次 2 文档
 
 > 版本：0.2.0　基准：`Web--main`（你桌面那份的全量文件）
+
 >
 > **批次 1（代码/测试/脚本）已在你机器上实测通过**：
 > `pytest -q → 35 passed, 1 warning in 11.96s`；`sim-demo → candidates=2 / auto_executed=2 / finished`。

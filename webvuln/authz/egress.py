@@ -6,12 +6,19 @@
 
 v0.2.0：攻击流量走 `send_attack()` —— 打 context=attack 标记，并在**发包前**
 按目标向预算记账（计划书第 9 章"攻击请求 ≤50 条"强制点在唯一出口）。
+
+v1.0.1 修两个绕过：
+1. **路径范围用字符串前缀判断**，`/api/../admin` 以 `/api/` 开头就放行了。
+   现在先反复百分号解码、再按段拒绝 `..`，然后才比对。
+2. **TOCTOU**：校验时解析一次 IP，发包时再解析一次。现在解析结果一路带到
+   `Transport.send_pinned()`，让"校验的 IP"就是"建连的 IP"。
 """
 from __future__ import annotations
 
 import ipaddress
+import json as _json
 import socket
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from webvuln.contracts.authz import EgressDenied
 from webvuln.contracts.budget import BudgetGuardContract
@@ -41,6 +48,42 @@ def is_restricted_ip(ip: str) -> bool:
     )
 
 
+def _decode_path(raw: str, rounds: int = 3) -> str:
+    """反复百分号解码直到稳定。
+
+    只解一次会漏掉双重编码：`%252e%252e` 解一次得到 `%2e%2e`，看着无害，
+    但服务端还会再解一次变成 `..`。解到不动点再判断才安全。
+    """
+    for _ in range(rounds):
+        nxt = unquote(raw)
+        if nxt == raw:
+            break
+        raw = nxt
+    return raw
+
+
+def normalize_scope_path(path: str) -> str:
+    """把请求路径规整成可比对形式；含 `..` 段直接判越权。
+
+    正常客户端不会在 URL 里写 `..`，出现即视为越权尝试，不去猜它的本意。
+    """
+    decoded = _decode_path(path or "/")
+    segments = [s for s in decoded.split("/") if s not in ("", ".")]
+    if ".." in segments:
+        raise EgressDenied(f"请求路径含越权段 '..'：{path}")
+    return "/" + "/".join(segments)
+
+
+def _in_scope(path: str, scope: list[str]) -> bool:
+    for entry in scope:
+        if entry == "/":
+            return True
+        base = entry.rstrip("/")
+        if path == base or path.startswith(base + "/"):
+            return True
+    return False
+
+
 class EgressGateway:
     def __init__(self, db: Database, transport: Transport,
                  budget: BudgetGuardContract | None = None):
@@ -58,6 +101,14 @@ class EgressGateway:
 
     def check(self, spec: HttpSpec) -> dict:
         """放行前置校验：通过则返回 targets 行；否则抛 EgressDenied（未发包）。"""
+        row, _ip = self.check_and_resolve(spec)
+        return row
+
+    def check_and_resolve(self, spec: HttpSpec) -> tuple[dict, str]:
+        """校验并返回 `(targets 行, 已校验 IP)`。
+
+        调用方必须用返回的 IP 发包（`transport.send_pinned`），否则校验白做。
+        """
         origin = self.origin_of(spec.url)
         row = self.db.one("SELECT * FROM targets WHERE url = ?", (origin,))
         if row is None:
@@ -69,26 +120,35 @@ class EgressGateway:
         if row["expires_at"] and row["expires_at"] < now_iso():
             raise EgressDenied(f"目标授权已过期: {origin}")
 
-        path = urlparse(spec.url).path or "/"
-        import json as _json
-
-        scope = _json.loads(row["scope"])
-        if not any(path == s or path.startswith(s.rstrip("/") + "/") or s == "/"
-                   for s in scope):
+        parsed = urlparse(spec.url)
+        path = normalize_scope_path(parsed.path or "/")
+        scope = [normalize_scope_path(s) for s in _json.loads(row["scope"])]
+        if not _in_scope(path, scope):
             raise EgressDenied(f"请求路径超出授权范围: {path} not in {scope}")
 
-        ip = _resolve_ip(urlparse(spec.url).hostname)
+        ip = _resolve_ip(parsed.hostname or "")
         if is_restricted_ip(ip) and not row["allow_private"]:
             raise EgressDenied(
                 f"SSRF 防护：内网/保留地址被拦截: {ip}"
                 "（本地靶场请在注册时声明 allow_private 并经双人审批）"
             )
-        return row
+        return row, ip
+
+    def _deliver(self, spec: HttpSpec, ip: str) -> ResponseSnapshot:
+        """用已校验的 IP 发包。
+
+        真实传输（`RequestsTransport`）必须覆写 `send_pinned`；不碰网络的测试替身
+        只实现 `send`，这里退化为直接调用——它们没有连接、也就没有 TOCTOU。
+        """
+        pinned = getattr(self.transport, "send_pinned", None)
+        if callable(pinned):
+            return pinned(spec, ip)
+        return self.transport.send(spec)
 
     def send(self, spec: HttpSpec) -> ResponseSnapshot:
         """检测类出站请求（context=probe）。未授权目标零发包。"""
-        self.check(spec)
-        return self.transport.send(spec)
+        _row, ip = self.check_and_resolve(spec)
+        return self._deliver(spec, ip)
 
     def send_attack(self, spec: HttpSpec) -> ResponseSnapshot:
         """模拟攻击出站请求（context=attack）。
@@ -98,7 +158,7 @@ class EgressGateway:
         返回的是带标记的副本，调用方原始 spec 不被修改。
         """
         marked = spec.model_copy(update={"context": "attack"})
-        self.check(marked)
+        _row, ip = self.check_and_resolve(marked)
         if self.budget is not None:
             self.budget.charge_attack_request(self.origin_of(marked.url))
-        return self.transport.send(marked)
+        return self._deliver(marked, ip)

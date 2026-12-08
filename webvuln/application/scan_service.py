@@ -1,0 +1,297 @@
+"""扫描编排用例：检测 → 决策 → 分级放行 → 验证攻击 → 结论 → 证据。
+
+这是应用层唯一知道"一次扫描怎么走完"的地方，它只依赖契约与仓储，
+不 import 任何检测器、Agent、执行器的具体实现（见 code-style 第 1 节）。
+具体用哪些实现，全部由组合根 `bootstrap.py` 决定。
+
+四条不可违反的约束：
+1. 低危函数由 Agent 自动放行（证据记 `system(auto)` 审批）；中高危只产出审批单；
+2. 时长与轮次预算在本层强制：超限即停，状态 `stopped_budget` 并留痕；
+   请求数与并发属于单次攻击的约束，由出口/执行器强制，本层只负责如实上抛；
+3. Agent 找不到白名单函数时挂起该候选（正常过渡态），不让整次扫描崩掉；
+4. 任何未预期异常都把扫描标记 `failed` 并留痕，避免"永远 running"的僵尸扫描。
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from webvuln.contracts.agent import AgentDecisionError, DecisionAgent
+from webvuln.contracts.attack import AttackExecutorContract, AttackRegistry
+from webvuln.contracts.authz import AuthorizationError, Authorizer
+from webvuln.contracts.budget import (
+    KIND_ROUNDS, KIND_TIME, BudgetExceeded, BudgetGuardContract,
+)
+from webvuln.contracts.detector import DetectorEngineContract
+from webvuln.contracts.evidence import EvidenceStore
+from webvuln.contracts.signing import ConclusionSigner, build_conclusion_payload
+from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
+from webvuln.models.schemas import (
+    AttackDecision, CandidateState, Conclusion, EvidenceLevel, FindingCandidate,
+    HttpSpec, RiskLevel, TargetRegistration, now_iso, uid,
+)
+
+STATUS_RUNNING = "running"
+STATUS_FINISHED = "finished"
+STATUS_STOPPED_BUDGET = "stopped_budget"
+STATUS_FAILED = "failed"
+
+
+class ScanService:
+    def __init__(
+        self,
+        scans: ScanRepository,
+        conclusions: ConclusionRepository,
+        authorizer: Authorizer,
+        engine: DetectorEngineContract,
+        agent: DecisionAgent,
+        executor: AttackExecutorContract,
+        evidence: EvidenceStore,
+        registry: AttackRegistry,
+        budget: Optional[BudgetGuardContract] = None,
+        signer: Optional[ConclusionSigner] = None,
+    ):
+        self.scans = scans
+        self.conclusions = conclusions
+        self.authorizer = authorizer
+        self.engine = engine
+        self.agent = agent
+        self.executor = executor
+        self.evidence = evidence
+        self.registry = registry
+        self.budget = budget
+        # 签署器独立注入：签名能力不该藏在证据存储里（存储只负责存）
+        self.signer = signer or getattr(evidence, "signer", None)
+
+    # ------------------------------------------------------------------ 扫描主流程
+    def run_scan(self, target_id: str, username: str) -> dict:
+        target = self.authorizer.get_target(target_id)
+        if target is None or target.status.value != "approved":
+            raise AuthorizationError("目标不存在或未获批")
+
+        scan_id = uid("scan")
+        if self.budget is not None:
+            self.budget.start_scan(scan_id, target.url)
+        self.scans.create_scan(scan_id, target_id, username)
+        self.evidence.append(scan_id, "scan_start", {
+            "target_id": target_id, "url": target.url, "by": username,
+        })
+
+        candidates_count = 0
+        executed = pending = suspended = 0
+        try:
+            self._check_time("检测启动")
+            candidates = self.engine.run(target, scan_id)
+            candidates_count = len(candidates)
+
+            for cand in candidates:
+                self._check_time("逐个候选决策前")
+                self._check_round()          # 轮次上限：超限即停，已处理部分保留
+                self.scans.add_candidate(cand)
+                try:
+                    decision = self.agent.decide(cand, self.registry)
+                except AgentDecisionError as exc:
+                    suspended += 1
+                    self.evidence.append(scan_id, "candidate_suspended", {
+                        "candidate_id": cand.id,
+                        "vuln_type": cand.vuln_type.value,
+                        "reason": str(exc),
+                    })
+                    continue
+
+                meta = self.registry.get(decision.function_name).meta
+                self.scans.add_decision(decision, meta.risk_level.value)
+                self.evidence.append(scan_id, "decision", decision.model_dump())
+
+                if meta.risk_level == RiskLevel.LOW:
+                    self.evidence.append(scan_id, "approval", {
+                        "decision_id": decision.id, "action": "approve",
+                        "actor": "system(auto)",
+                        "reason": "低危函数按可逆性分级自动放行（计划书 4.1）",
+                    })
+                    self._execute_and_conclude(scan_id, target, cand, decision)
+                    executed += 1
+                else:
+                    self.evidence.append(scan_id, "pending_approval", {
+                        "decision_id": decision.id,
+                        "risk_level": meta.risk_level.value,
+                    })
+                    pending += 1
+
+        except BudgetExceeded as exc:
+            self._record_budget_exceeded(scan_id, exc)
+            if exc.kind in (KIND_TIME, KIND_ROUNDS):
+                # 编排层可控的两项：停止扫描，如实留痕，不抛给调用方
+                self.scans.set_status(scan_id, STATUS_STOPPED_BUDGET)
+                return self._result(scan_id, candidates_count, executed, pending,
+                                    suspended, str(exc), STATUS_STOPPED_BUDGET)
+            # 请求数/并发：属于"某条攻击被出口/执行器拦下"，必须上抛，不能静默
+            self.scans.set_status(scan_id, STATUS_FAILED)
+            raise
+        except Exception as exc:
+            self.scans.set_status(scan_id, STATUS_FAILED)
+            self.evidence.append(scan_id, "scan_failed", {
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+            raise
+
+        self.scans.set_status(scan_id, STATUS_FINISHED)
+        return self._result(scan_id, candidates_count, executed, pending,
+                            suspended, "", STATUS_FINISHED)
+
+    # -------------------------------------------------------- 人工审批后续跑（中高危）
+    def execute_approved(self, actor: str, decision_id: str, action: str,
+                         reason: str, actor_role: Optional[str] = None) -> Conclusion:
+        decision = self._get_pending_decision(decision_id)
+        cand = self.scans.get_candidate(decision["candidate_id"])
+        scan = self.scans.get_scan(cand["scan_id"])
+        target = self.authorizer.get_target(scan["target_id"])
+        # 分级放行的判定只在授权层一份；此处只透传角色（不传则视为内部调用）
+        if actor_role is not None:
+            self.authorizer.assert_approval_allowed(actor_role, decision["risk_level"])
+        approval = self.authorizer.record_attack_approval(actor, decision_id, action, reason)
+        self.evidence.append(cand["scan_id"], "approval", approval.model_dump())
+        if action == "reject":
+            return self._conclude(cand, CandidateState.INCONCLUSIVE,
+                                  EvidenceLevel.OBSERVED,
+                                  decided_by=f"human-reject:{actor}",
+                                  note="人工否决攻击验证，结论如实标注证据不足")
+        return self._execute_and_conclude(cand["scan_id"], target, cand,
+                                          AttackDecision(**{
+                                              k: decision[k] for k in
+                                              ("id", "candidate_id", "function_name",
+                                               "reason", "expected_result",
+                                               "decision_source", "cache_hit")
+                                          }))
+
+    # -------------------------------------------------------------------- 结论签署
+    def sign_conclusion(self, actor: str, conclusion_id: str, note: str) -> None:
+        row = self.conclusions.get(conclusion_id)
+        if row is None:
+            raise ValueError("结论不存在")
+        if row["state"] not in (CandidateState.CONFIRMED.value,
+                                CandidateState.REJECTED.value):
+            raise AuthorizationError(
+                "仅 CONFIRMED/REJECTED 结论可签署（INCONCLUSIVE 不签署，计划书 5.3）"
+            )
+        signed_at = now_iso()
+        signature = key_id = payload_hash = ""
+        if self.signer is not None and self.signer.can_sign:
+            signed = self.signer.sign_payload(
+                build_conclusion_payload(row, actor, note, signed_at)
+            )
+            signature = signed["signature"]
+            key_id = signed["key_id"]
+            payload_hash = signed["payload_hash"]
+        self.conclusions.sign(
+            conclusion_id, actor=actor, signed_at=signed_at, note=note,
+            signature=signature, key_id=key_id, payload_hash=payload_hash,
+        )
+        self.evidence.append(self.scans.scan_id_of_candidate(row["candidate_id"]), "sign", {
+            "conclusion_id": conclusion_id, "signer": actor, "note": note,
+            "signature": signature, "signature_key_id": key_id,
+            "signed_payload_hash": payload_hash,
+            "signing_enabled": bool(signature),
+        })
+
+    # ------------------------------------------------- 证据回放（可复现口径，计划书 2.3）
+    def replay(self, scan_id: str) -> dict:
+        records = self.evidence.for_scan(scan_id)
+        return {
+            "scan_id": scan_id,
+            "verified": self.evidence.verify_scan(scan_id),
+            "record_count": len(records),
+            "timeline": [
+                {"kind": r.kind, "id": r.id, "hash": r.hash,
+                 "created_at": r.created_at, "app_version": r.app_version}
+                for r in records
+            ],
+        }
+
+    # ------------------------------------------------------------------ 内部：预算
+    def _check_time(self, phase: str) -> None:
+        if self.budget is not None:
+            self.budget.check_time(phase)
+
+    def _check_round(self) -> None:
+        if self.budget is not None:
+            self.budget.check_round()
+
+    def _record_budget_exceeded(self, scan_id: str, exc: BudgetExceeded) -> None:
+        self.evidence.append(scan_id, "budget_exceeded", {
+            "kind": exc.kind, "limit": exc.limit, "reason": str(exc),
+            "budget": self.budget.snapshot() if self.budget else {},
+        })
+
+    @staticmethod
+    def _result(scan_id: str, candidates: int, executed: int, pending: int,
+                suspended: int, stopped: str, status: str) -> dict:
+        return {
+            "scan_id": scan_id,
+            "candidates": candidates,
+            "auto_executed": executed,
+            "pending_approval": pending,
+            "suspended": suspended,
+            "budget_stopped": stopped,      # 未触发时为空串，调用方无需做 key 判断
+            "status": status,
+        }
+
+    # ------------------------------------------------------------------ 内部：取数
+    def _get_pending_decision(self, decision_id: str) -> dict:
+        decision = self.scans.get_decision(decision_id)
+        if decision is None:
+            raise ValueError(f"决策不存在: {decision_id}")
+        if self.scans.decision_executed(decision_id):
+            raise AuthorizationError("该决策已执行，不可重复审批执行")
+        return decision
+
+    # -------------------------------------------------------------- 内部：执行与结论
+    def _execute_and_conclude(self, scan_id: str, target: TargetRegistration,
+                              cand, decision: AttackDecision) -> Conclusion:
+        candidate = _as_candidate(cand)
+        base = HttpSpec(url=target.url, params=dict(target.base_params))
+        result = self.executor.execute(decision, candidate, base, scan_id)
+        self.scans.add_attack_run(decision.id, result)
+        matched = result.matched
+        return self._conclude(
+            candidate,
+            CandidateState.CONFIRMED if matched else CandidateState.REJECTED,
+            EvidenceLevel.REPRODUCED if matched else EvidenceLevel.OBSERVED,
+            decided_by="agent:" + decision.decision_source,
+        )
+
+    def _conclude(self, cand_row_or_obj, state: CandidateState,
+                  level: EvidenceLevel, decided_by: str,
+                  note: str = "") -> Conclusion:
+        candidate_id = (cand_row_or_obj.id if isinstance(cand_row_or_obj, FindingCandidate)
+                        else cand_row_or_obj["id"])
+        scan_id = (cand_row_or_obj.scan_id if isinstance(cand_row_or_obj, FindingCandidate)
+                   else cand_row_or_obj["scan_id"])
+        if self.conclusions.exists_for_candidate(candidate_id):
+            raise AuthorizationError("该候选已有结论")
+        conclusion = Conclusion(
+            id=uid("con"), candidate_id=candidate_id, state=state,
+            evidence_level=level, decided_by=decided_by, signature_note=note,
+            created_at=now_iso(),
+        )
+        self.conclusions.add(conclusion, note)
+        self.evidence.append(scan_id, "state_change", {
+            "candidate_id": candidate_id, "state": state.value,
+            "evidence_level": level.value, "decided_by": decided_by,
+        })
+        return conclusion
+
+
+CANDIDATE_FIELDS = ("id", "scan_id", "target_id", "vuln_type", "endpoint",
+                    "parameter", "claim", "detector", "created_at")
+
+
+def _as_candidate(cand) -> FindingCandidate:
+    """统一成域对象。
+
+    人工审批路径拿到的是 `candidates` 表的一行（dict），而攻击函数签名要求
+    `FindingCandidate`。v0.2.0 直接把 dict 透传下去，导致"批准中危 → 执行"必然
+    抛 AttributeError（旧测试只覆盖了"否决"分支，所以一直没暴露）。
+    """
+    if isinstance(cand, FindingCandidate):
+        return cand
+    return FindingCandidate(**{key: cand[key] for key in CANDIDATE_FIELDS})

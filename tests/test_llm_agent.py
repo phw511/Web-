@@ -11,7 +11,7 @@ from webvuln.agent.llm_agent import LLMAgent, ScriptedLLM
 from webvuln.config import Settings
 from webvuln.container import Container
 from webvuln.contracts.agent import AgentDecisionError
-from webvuln.contracts.attack import default_registry
+from webvuln.contracts.attack import AttackRegistry, default_registry
 from webvuln.models.schemas import FindingCandidate, VulnType, now_iso, uid
 
 
@@ -50,10 +50,11 @@ def test_llm_illegal_json_is_rejected():
 
 
 def test_no_matching_function_does_not_call_llm():
-    # IDOR 尚无注册攻击函数：直接挂起，不该浪费一次模型调用
+    # 注册表里没有该类型的函数：直接挂起，不该浪费一次模型调用
+    # （v1.0.0 起 IDOR 已有 idor_read_probe，故用空注册表表达"无匹配函数"）
     llm = ScriptedLLM(["{}"])
     with pytest.raises(AgentDecisionError):
-        LLMAgent(llm).decide(_cand(VulnType.IDOR), default_registry())
+        LLMAgent(llm).decide(_cand(VulnType.IDOR), AttackRegistry())
     assert llm.prompts == []
 
 

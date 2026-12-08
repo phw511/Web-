@@ -1,0 +1,279 @@
+"""持久化仓储：把 SQL 从应用层与展示层里彻底移出去。
+
+分层约定（与 `docs/conventions/code-style.md` 一致）：
+- 只有本模块与 `db/` 知道表结构；`application/`、`report/`、`web/` 一律不写 SQL；
+- 一个仓储只对应一个聚合，跨聚合的查询放 `*_view` 方法并显式命名；
+- 返回值统一为 dict 或域对象，不返回 sqlite3.Row（避免驱动类型泄漏到上层）。
+"""
+from __future__ import annotations
+
+import json
+from typing import Optional
+
+from webvuln.db.database import Database
+from webvuln.models.schemas import (
+    AttackDecision, AttackResult, Conclusion, FindingCandidate, now_iso, uid,
+)
+
+SCAN_RUNNING = "running"
+
+
+class ScanRepository:
+    """扫描聚合：scans / candidates / decisions / attack_runs。"""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    # ---- scans ----
+    def create_scan(self, scan_id: str, target_id: str, started_by: str) -> None:
+        self.db.execute(
+            "INSERT INTO scans(id,target_id,status,started_by,started_at)"
+            " VALUES(?,?,?,?,?)",
+            (scan_id, target_id, SCAN_RUNNING, started_by, now_iso()),
+        )
+
+    def set_status(self, scan_id: str, status: str) -> None:
+        self.db.execute(
+            "UPDATE scans SET status=?, finished_at=? WHERE id=?",
+            (status, now_iso(), scan_id),
+        )
+
+    def get_scan(self, scan_id: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM scans WHERE id=?", (scan_id,))
+
+    def list_scans(self, limit: int = 50) -> list[dict]:
+        return self.db.query(
+            "SELECT * FROM scans ORDER BY started_at DESC LIMIT ?", (limit,)
+        )
+
+    def get_target_brief(self, target_id: str) -> Optional[dict]:
+        """目标的最小展示信息（报告只需要 id 与 url，不暴露授权细节）。"""
+        return self.db.one("SELECT id,url FROM targets WHERE id=?", (target_id,))
+
+    def scan_id_of_candidate(self, candidate_id: str) -> str:
+        row = self.db.one(
+            "SELECT scan_id FROM candidates WHERE id=?", (candidate_id,)
+        )
+        if row is None:
+            raise ValueError(f"候选不存在: {candidate_id}")
+        return row["scan_id"]
+
+    # ---- candidates ----
+    def add_candidate(self, candidate: FindingCandidate) -> None:
+        self.db.execute(
+            "INSERT INTO candidates(id,scan_id,target_id,vuln_type,endpoint,parameter,"
+            "claim,detector,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (candidate.id, candidate.scan_id, candidate.target_id,
+             candidate.vuln_type.value, candidate.endpoint, candidate.parameter,
+             candidate.claim, candidate.detector, candidate.created_at),
+        )
+
+    def get_candidate(self, candidate_id: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM candidates WHERE id=?", (candidate_id,))
+
+    def findings(self, scan_id: str) -> list[dict]:
+        """候选 + 决策 + 结论 的宽表，供报告与前端复用同一口径。"""
+        return self.db.query(
+            "SELECT c.*, d.function_name, d.decision_source, d.risk_level,"
+            "       con.id AS conclusion_id, con.state, con.evidence_level,"
+            "       con.signed_by, con.signed_at"
+            " FROM candidates c"
+            " LEFT JOIN decisions d ON d.candidate_id=c.id"
+            " LEFT JOIN conclusions con ON con.candidate_id=c.id"
+            " WHERE c.scan_id=? ORDER BY c.created_at", (scan_id,),
+        )
+
+    # ---- decisions ----
+    def add_decision(self, decision: AttackDecision, risk_level: str) -> None:
+        self.db.execute(
+            "INSERT INTO decisions(id,candidate_id,function_name,reason,expected_result,"
+            "decision_source,cache_hit,risk_level,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (decision.id, decision.candidate_id, decision.function_name,
+             decision.reason, decision.expected_result, decision.decision_source,
+             int(decision.cache_hit), risk_level, now_iso()),
+        )
+
+    def get_decision(self, decision_id: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM decisions WHERE id=?", (decision_id,))
+
+    def decision_executed(self, decision_id: str) -> bool:
+        return self.db.one(
+            "SELECT 1 AS x FROM attack_runs WHERE decision_id=?", (decision_id,)
+        ) is not None
+
+    def pending_decisions(self) -> list[dict]:
+        """待人工审批的中高危决策：未执行、且该候选还没有结论。
+
+        列名与 `/api/approvals/pending` 的响应保持一致（`decision_id`），
+        这样路由层不需要再做字段映射，也不需要自己写 SQL。
+        """
+        return self.db.query(
+            "SELECT d.id AS decision_id, d.id, d.risk_level, d.function_name,"
+            "       d.reason, d.created_at,"
+            "       c.id AS candidate_id, c.vuln_type, c.endpoint, c.parameter,"
+            "       c.claim, c.scan_id, c.target_id, t.url AS target_url"
+            " FROM decisions d"
+            " JOIN candidates c ON c.id=d.candidate_id"
+            " LEFT JOIN targets t ON t.id=c.target_id"
+            " LEFT JOIN attack_runs r ON r.decision_id=d.id"
+            " LEFT JOIN conclusions con ON con.candidate_id=d.candidate_id"
+            " WHERE d.risk_level<>'low' AND r.id IS NULL AND con.id IS NULL"
+            " ORDER BY d.created_at"
+        )
+
+    # ---- attack_runs ----
+    def add_attack_run(self, decision_id: str, result: AttackResult) -> None:
+        self.db.execute(
+            "INSERT INTO attack_runs(id,decision_id,matched,result_json,executed_at)"
+            " VALUES(?,?,?,?,?)",
+            (uid("run"), decision_id, int(result.matched),
+             json.dumps(result.model_dump(), ensure_ascii=False), result.executed_at),
+        )
+
+
+class ConclusionRepository:
+    """结论聚合：conclusions（含签署字段）。"""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def add(self, conclusion: Conclusion, note: str = "") -> None:
+        self.db.execute(
+            "INSERT INTO conclusions(id,candidate_id,state,evidence_level,decided_by,"
+            "signature_note,created_at) VALUES(?,?,?,?,?,?,?)",
+            (conclusion.id, conclusion.candidate_id, conclusion.state.value,
+             conclusion.evidence_level.value, conclusion.decided_by, note,
+             conclusion.created_at),
+        )
+
+    def get(self, conclusion_id: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM conclusions WHERE id=?", (conclusion_id,))
+
+    def exists_for_candidate(self, candidate_id: str) -> bool:
+        return self.db.one(
+            "SELECT 1 AS x FROM conclusions WHERE candidate_id=?", (candidate_id,)
+        ) is not None
+
+    def sign(self, conclusion_id: str, *, actor: str, signed_at: str, note: str,
+             signature: str, key_id: str, payload_hash: str) -> None:
+        self.db.execute(
+            "UPDATE conclusions SET signed_by=?, signed_at=?, signature_note=?,"
+            " signature=?, signature_key_id=?, signed_payload_hash=? WHERE id=?",
+            (actor, signed_at, note, signature, key_id, payload_hash, conclusion_id),
+        )
+
+    def list(self, scan_id: Optional[str] = None) -> list[dict]:
+        """结论 + 候选字段的宽表；`scan_id` 为空时返回全部。"""
+        sql = (
+            "SELECT con.*, c.vuln_type, c.endpoint, c.parameter, c.scan_id,"
+            "       c.detector, c.target_id"
+            " FROM conclusions con JOIN candidates c ON c.id=con.candidate_id"
+        )
+        if scan_id:
+            return self.db.query(sql + " WHERE c.scan_id=? ORDER BY con.created_at",
+                                 (scan_id,))
+        return self.db.query(sql + " ORDER BY con.created_at")
+
+    def state_counts(self, scan_id: Optional[str] = None) -> dict[str, int]:
+        if scan_id:
+            rows = self.db.query(
+                "SELECT con.state, COUNT(*) AS n FROM conclusions con"
+                " JOIN candidates c ON c.id=con.candidate_id"
+                " WHERE c.scan_id=? GROUP BY con.state", (scan_id,),
+            )
+        else:
+            rows = self.db.query(
+                "SELECT state, COUNT(*) AS n FROM conclusions GROUP BY state"
+            )
+        return {row["state"]: row["n"] for row in rows}
+
+    def count(self) -> int:
+        return self.db.one("SELECT COUNT(*) AS n FROM conclusions")["n"]
+
+    def by_vuln_type(self) -> list[dict]:
+        return self.db.query(
+            "SELECT c.vuln_type, con.state, COUNT(*) AS n FROM conclusions con"
+            " JOIN candidates c ON c.id=con.candidate_id"
+            " GROUP BY c.vuln_type, con.state"
+        )
+
+    def count_candidates(self) -> int:
+        return self.db.one("SELECT COUNT(*) AS n FROM candidates")["n"]
+
+
+class TruthRepository:
+    """真值集：外部事实（靶场真实漏洞清单），只读为主。"""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def replace_all(self, benchmark: str, entries: list[dict]) -> int:
+        """整批替换某 benchmark 的真值表，避免重复加载产生脏数据。"""
+        self.db.execute("DELETE FROM truth_entries WHERE benchmark=?", (benchmark,))
+        count = 0
+        for entry in entries:
+            self.db.execute(
+                "INSERT INTO truth_entries(id,benchmark,vuln_type,endpoint,parameter,"
+                "is_vulnerable,notes) VALUES(?,?,?,?,?,?,?)",
+                (
+                    entry.get("id") or f"truth-{benchmark}-{count}-{uid('t')}",
+                    benchmark,
+                    entry["vuln_type"],
+                    entry.get("endpoint", ""),
+                    entry.get("parameter", ""),
+                    1 if entry.get("is_vulnerable") else 0,
+                    entry.get("notes", ""),
+                ),
+            )
+            count += 1
+        return count
+
+    def list(self, benchmark: str) -> list[dict]:
+        return self.db.query(
+            "SELECT * FROM truth_entries WHERE benchmark=? ORDER BY vuln_type,endpoint,parameter",
+            (benchmark,),
+        )
+
+    def benchmarks(self) -> list[str]:
+        return [row["benchmark"] for row in self.db.query(
+            "SELECT DISTINCT benchmark FROM truth_entries ORDER BY benchmark"
+        )]
+
+
+class EvaluationRunRepository:
+    """评测运行记录：每次评测的指标快照，供报告与全局指标回溯。"""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def add(self, run_id: str, scan_id: str, benchmark: str, metrics: dict) -> None:
+        self.db.execute(
+            "INSERT INTO evaluation_runs(id,scan_id,benchmark,metrics_json,created_at)"
+            " VALUES(?,?,?,?,?)",
+            (run_id, scan_id, benchmark,
+             json.dumps(metrics, ensure_ascii=False), now_iso()),
+        )
+
+    def latest_for_scan(self, scan_id: str) -> Optional[dict]:
+        row = self.db.one(
+            "SELECT * FROM evaluation_runs WHERE scan_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+            (scan_id,),
+        )
+        return _unwrap_run(row) if row else None
+
+    def latest_global(self) -> Optional[dict]:
+        row = self.db.one(
+            "SELECT * FROM evaluation_runs ORDER BY created_at DESC,id DESC LIMIT 1"
+        )
+        return _unwrap_run(row) if row else None
+
+
+def _unwrap_run(row: dict) -> dict:
+    """评测结果整体入库（含 missed/unmatched 明细），但对外统一暴露 metrics。
+
+    入库的是完整结果（便于回溯"当时漏了哪条"），读出来时必须把
+    `metrics` 提一层，否则调用方拿到的是外层字典，`.get("FN")` 永远是 None。
+    """
+    payload = json.loads(row["metrics_json"])
+    metrics = payload.get("metrics", payload)
+    return {**row, "metrics": metrics, "detail": payload}

@@ -26,7 +26,7 @@ def run_scan(body: ScanIn,
 @router.get("")
 def list_scans(user: dict = Depends(get_current_user),
                c: Container = Depends(get_container)):
-    return c.db.query("SELECT * FROM scans ORDER BY started_at DESC")
+    return c.scans.list_scans()
 
 
 @router.get("/{scan_id}")

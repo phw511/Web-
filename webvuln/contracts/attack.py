@@ -39,7 +39,6 @@ class AttackFunction(ABC):
 class AttackRegistry:
     def __init__(self) -> None:
         self._functions: dict[str, AttackFunction] = {}
-
     def register(self, fn: AttackFunction) -> None:
         meta = fn.meta
         lowered = meta.side_effects.lower()
@@ -62,6 +61,24 @@ class AttackRegistry:
 
     def all(self) -> list[AttackFunction]:
         return list(self._functions.values())
+
+
+class AttackExecutorContract(ABC):
+    """攻击执行契约：应用层只依赖"能执行一次验证动作"，不依赖执行器实现。
+
+    执行器内部负责并发信号量与攻击流量打标（唯一出口的 send_attack），
+    编排层不该知道这些细节，否则预算/出口语义会被复制到两处。
+    """
+
+    @abstractmethod
+    def execute(
+        self,
+        decision: AttackDecision,
+        candidate: FindingCandidate,
+        base: HttpSpec,
+        scan_id: str,
+    ) -> AttackResult:
+        """执行一次验证型攻击并留痕，返回可断言的结果。"""
 
 
 _default_registry = AttackRegistry()

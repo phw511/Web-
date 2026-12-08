@@ -1,0 +1,49 @@
+"""非破坏性迁移：`PRAGMA user_version` 记录结构版本，逐级补齐，幂等可重跑。
+
+v1：补 signature / cache_hit / scan_seq / encrypted 列与三张新表（v0.2.0 → v0.3.0）。
+v2：补 `evidence_anchor` 表（v1.0.1）。哈希链本身无法发现"尾部被整段删除"——
+    删掉最后 N 条后剩余部分依然是自洽的合法链。锚点把"链头 + 记录数"另存一处，
+    使截断与回滚可被 `verify()` 发现。
+"""
+import sqlite3
+
+SCHEMA_VERSION = 2
+
+
+def cols(c, t):
+    return {r["name"] for r in c.execute(f"PRAGMA table_info({t})")}
+
+
+def add(c, t, col, ddl):
+    if col not in cols(c, t):
+        c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {ddl}")
+
+
+def run_migrations(c):
+    v = c.execute("PRAGMA user_version").fetchone()[0]
+    if v >= SCHEMA_VERSION:
+        return
+    if v < 1:
+        add(c, "conclusions", "signature", "TEXT NOT NULL DEFAULT ''")
+        add(c, "conclusions", "signature_key_id", "TEXT NOT NULL DEFAULT ''")
+        add(c, "conclusions", "signed_payload_hash", "TEXT NOT NULL DEFAULT ''")
+        add(c, "decisions", "cache_hit", "INTEGER NOT NULL DEFAULT 0")
+        add(c, "evidence_index", "scan_seq", "INTEGER")
+        add(c, "evidence_index", "encrypted", "INTEGER NOT NULL DEFAULT 0")
+        add(c, "evidence_index", "signature", "TEXT NOT NULL DEFAULT ''")
+        c.executescript("""CREATE TABLE IF NOT EXISTS decision_cache(cache_key TEXT PRIMARY KEY,response_json TEXT NOT NULL,created_at TEXT NOT NULL,hits INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS truth_entries(id TEXT PRIMARY KEY,benchmark TEXT NOT NULL,vuln_type TEXT NOT NULL,endpoint TEXT NOT NULL,parameter TEXT NOT NULL DEFAULT '',is_vulnerable INTEGER NOT NULL,notes TEXT NOT NULL DEFAULT '',UNIQUE(benchmark,vuln_type,endpoint,parameter));
+CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT NULL,benchmark TEXT NOT NULL,metrics_json TEXT NOT NULL,created_at TEXT NOT NULL);""")
+        counts = {}
+        for r in c.execute("SELECT id,scan_id FROM evidence_index ORDER BY created_at,id"):
+            counts[r["scan_id"]] = counts.get(r["scan_id"], 0) + 1
+            c.execute("UPDATE evidence_index SET scan_seq=? WHERE id=?",
+                      (counts[r["scan_id"]], r["id"]))
+    if v < 2:
+        c.executescript("""CREATE TABLE IF NOT EXISTS evidence_anchor(
+  chain_path TEXT PRIMARY KEY,
+  head_hash TEXT NOT NULL,
+  record_count INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);""")
+    c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

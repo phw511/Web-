@@ -1,0 +1,76 @@
+{
+  "benchmark": "lab",
+  "source": "webvuln/lab/target.py（源码级真值，非平台结论反推）",
+  "entries": [
+    {
+      "vuln_type": "sqli",
+      "endpoint": "/",
+      "parameter": "q",
+      "is_vulnerable": true,
+      "notes": "q 直接拼进 SQL：裸引号 500 + 恒真/恒假响应长度差显著"
+    },
+    {
+      "vuln_type": "xss",
+      "endpoint": "/",
+      "parameter": "q",
+      "is_vulnerable": true,
+      "notes": "q 原样回显，未做 HTML 转义"
+    },
+    {
+      "vuln_type": "lfi",
+      "endpoint": "/",
+      "parameter": "page",
+      "is_vulnerable": true,
+      "notes": "page 直接当文件路径拼接，注入 .. 即返回口令文件特征"
+    },
+    {
+      "vuln_type": "idor",
+      "endpoint": "/",
+      "parameter": "id",
+      "is_vulnerable": true,
+      "notes": "id 直接映射对象且不校验归属，1 与 2 的响应体量差异明显"
+    },
+    {
+      "vuln_type": "config",
+      "endpoint": "/.git/HEAD",
+      "parameter": "",
+      "is_vulnerable": true,
+      "notes": "版本库元数据可公开读取，返回 200 且含 ref:"
+    },
+    {
+      "vuln_type": "sqli",
+      "endpoint": "/",
+      "parameter": "lang",
+      "is_vulnerable": false,
+      "notes": "lang 参数完全惰性，不参与任何拼接"
+    },
+    {
+      "vuln_type": "xss",
+      "endpoint": "/",
+      "parameter": "lang",
+      "is_vulnerable": false,
+      "notes": "lang 不回显"
+    },
+    {
+      "vuln_type": "lfi",
+      "endpoint": "/",
+      "parameter": "lang",
+      "is_vulnerable": false,
+      "notes": "lang 不参与文件路径拼接"
+    },
+    {
+      "vuln_type": "idor",
+      "endpoint": "/",
+      "parameter": "lang",
+      "is_vulnerable": false,
+      "notes": "lang 不参与对象查找"
+    },
+    {
+      "vuln_type": "config",
+      "endpoint": "/.DS_Store",
+      "parameter": "",
+      "is_vulnerable": false,
+      "notes": "检测器会探该路径，靶场返回 404"
+    }
+  ]
+}

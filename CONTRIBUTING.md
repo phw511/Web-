@@ -27,7 +27,7 @@ feat(budget): 补齐四项上限强制点并接线到容器
 - 新增 contracts/budget.py 与 BudgetGuard（时长/轮次/请求数/并发）
 - 时长与轮次在 pipeline 停扫描；请求数在出口记账；并发在执行器
 - 修复 test_budget 建账号密码不足 6 位导致必然失败的问题
-验证：pytest -q → 35 passed
+验证：pytest -q → 164 passed
 ```
 
 **每个提交都必须能独立通过测试**（不要提交"半条链路"）。

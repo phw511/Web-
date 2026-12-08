@@ -1,22 +1,23 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **0.2.0**
+> 课程项目 · Python 3.10+ · 版本 **1.0.2**
 
-| 项 | 现状 |
+| 项 | 现状（2026-12-08 实测） |
 |---|---|
-| 自动化测试 | **35 passed / 9 个文件**（2026-11-11 实测，耗时 11.96s） |
-| 离线闭环演示 | `sim-demo` 跑通：candidates=2、auto_executed=2、status=finished（TP=2） |
-| 预算四项强制 | 已实现并有 4 条自动化用例（时长/轮次/请求数/并发） |
-| 证据链 | append-only JSONL + SHA-256 哈希链 + 逐条 manifest 索引 |
-| AI Agent | 规则 Agent 为默认；LLM Agent 为可插拔实现（**未接真实模型 API**） |
+| 自动化测试 | **164 passed / 27 个文件**（耗时 36.8s） |
+| 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100% |
+| 离线闭环演示 | `sim-demo` 跑通：candidates=2、auto_executed=2、status=finished |
+| 证据保护 | AES-256-GCM 信封加密（32/32 条密文）+ Ed25519 结论签名（5 条验签通过） |
+| 回滚演练 | `scripts/rollback.py drill` 一条命令跑完：快照→篡改→恢复→校验全通过 |
+| AI Agent | 规则 Agent 为默认；LLM Agent 可插拔（离线 `ScriptedLLM`，**未接真实模型 API**） |
 
 ---
 
 ## 一、快速开始（Windows，本机实测命令）
 
 ```powershell
-cd C:\Users\Lenovo\Desktop\Web--main
+cd D:\Web--main-v1.0.0
 
 # 1) 建虚拟环境（若本机 python 不在 PATH，可用任意 3.10+ 解释器创建）
 python -m venv .venv
@@ -25,29 +26,41 @@ python -m venv .venv
 
 # 2) 语法检查 + 全量测试
 .\.venv\Scripts\python.exe -m compileall -q webvuln tests
-.\.venv\Scripts\python.exe -m pytest -q          # 期望：35 passed
+.\.venv\Scripts\python.exe -m pytest -q          # 期望：164 passed
 
-# 3) 离线闭环演示（不触网，产出可视化报告 + 证据链）
+# 3) 离线靶场一键评测（不联网、不需要 Docker，产出真值指标）
+.\.venv\Scripts\python.exe -m webvuln.cli lab-eval --out .\lab_out --with-crypto
+
+# 4) 离线闭环演示（不触网，产出可视化报告 + 证据链）
 .\.venv\Scripts\python.exe -m webvuln.cli sim-demo --out .\sim_out
+
+# 5) 回滚演练（快照→篡改→恢复→校验）
+.\.venv\Scripts\python.exe scripts\rollback.py drill
 ```
 
 Linux / macOS 把 `.\.venv\Scripts\python.exe` 换成 `.venv/bin/python` 即可。
 
-> `scripts\verify.cmd` = 上面 2)+3) 的一键版；`scripts\apply-upgrade.cmd` 用于把补丁层合并覆盖到项目。
+> `scripts\verify.cmd` = 上面 2)+4) 的一键版；`scripts\apply-upgrade.cmd` 用于把补丁层合并覆盖到项目。
 > 四个脚本**刻意只用 ASCII**：`cmd.exe` 按 OEM 代码页解析批处理，`.ps1` 在 PowerShell 5.1 下无 BOM 按 ANSI 读，写中文会把行拆坏。
 
-## 二、三种入口（产物一致，互为复现证据）
+## 二、四种入口（产物一致，互为复现证据）
 
 ```powershell
 # A. 命令行
 python -m webvuln.cli init-db
 python -m webvuln.cli create-user -u admin -p admin123 -r admin
-python -m webvuln.cli scan --target <target_id> --user admin
+python -m webvuln.cli register-target --url http://127.0.0.1:9000 --param q=book --user sub1 --allow-private
+python -m webvuln.cli approve-target --id <target_id> --user app1 --reason "授权材料齐全" --allow-private
+python -m webvuln.cli scan --target <target_id> --user sub1
+python -m webvuln.cli truth-load --file eval/truth-set-lab.json
+python -m webvuln.cli truth-eval --scan <scan_id> --benchmark lab
 python -m webvuln.cli replay --scan <scan_id>
 python -m webvuln.cli report --scan <scan_id> --format md
 python -m webvuln.cli verify-evidence          # 打印证据链 manifest
 
 # B. Web（FastAPI，API 文档在 /docs）
+#    注意：必须先设 JWT 密钥，否则服务会拒绝启动（v1.0.1 起强制）
+$env:WEBVULN_JWT_SECRET = -join ((48..57)+(97..102) | Get-Random -Count 64 | % {[char]$_})
 python -m webvuln.cli serve                    # http://localhost:8000
 
 # C. 前端（Vue3 + Vite，代理 /api → :8000）
@@ -55,7 +68,7 @@ cd frontend && npm install && npm run dev      # http://localhost:5173
 
 # D. 一体化 Docker
 docker compose up -d --build                   # 前端 http://localhost:8080
-docker compose --profile lab up -d dvwa        # 靶场 http://localhost:8081（未部署默认禁用）
+docker compose --profile lab up -d dvwa        # 可选：真实靶场（本机无 Docker 时用内置离线靶场）
 ```
 
 ## 三、默认角色与最小演示路径
@@ -71,23 +84,30 @@ docker compose --profile lab up -d dvwa        # 靶场 http://localhost:8081（
 → 中高危进审批单（app1/sig1 按风险级别处理）→ 结论 CONFIRMED → sig1 签署
 → 导出报告 / 证据页回放哈希链。
 
-## 四、架构（依赖方向单向，契约唯一）
+## 四、架构（依赖方向单向，契约唯一，组合根唯一）
 
 ```
-Web(FastAPI) ─▶ Pipeline(四段闭环编排) ─▶ ┌ DetectorEngine ─ 检测器
-     ▲              │ 证据逐段留痕          │ DecisionAgent（规则 / LLM 可插拔）
-     │              ▼                        │ AttackExecutor ─ 白名单attack函数
- Container(DI 组装根)                    └ 所有出站请求 ─▶ EgressGateway（唯一网络出口）
-     │              ▼
- SQLite ◀── FileEvidenceStore(JSONL 哈希链) ◀── Reporter(只读汇总)
+interfaces/  CLI、Web(FastAPI) ──▶ application/  用例：ScanService / EvaluationService
+                                          │  只依赖 contracts + models + 仓储
+                                          ▼
+                                   infrastructure/  仓储(SQL)、RequestsTransport
+                                          │
+                                          ▼
+                                    db(SQLite) / evidence(JSONL 哈希链) / 加密·签名适配器
 
- BudgetGuard：时长/轮次 → Pipeline；攻击请求数 → EgressGateway；并发 → AttackExecutor
+bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Container 只是属性门面
 ```
 
-1. **契约唯一**：模块间只依赖 `webvuln/contracts/` 的抽象与 `models/schemas.py` 的模型。
-2. **出口收敛**：`requests` 只存在于 `container.RequestsTransport`；未注册目标在发包前拦截。
-3. **可插拔**：新增漏洞 = `detector/` 加一个检测器 + `attacker/attacks/` 加一个 `@register_attack` 函数，其余模块零改动；缺攻击函数时该候选**挂起**而不是崩扫描。
-4. **Agent 可替换**：实现 `contracts.agent.DecisionAgent` 即可；规则 Agent 保证 LLM 不可用时主线可用。
+1. **分层单向**：`application/` 不 import 任何检测器、Agent、执行器、证据存储的具体实现，
+   由 `tests/test_architecture.py` 用 AST 静态守卫（违反即测试失败）。
+2. **SQL 只在一处**：`infrastructure/repositories.py`；`report/` 与 `web/routers/` 不写 SQL。
+3. **装配只在一处**：`bootstrap.build_components()`；`Container` 不再逐个 `new` 组件
+   （v0.2.0 曾是一行 300+ 字符的"上帝装配行"）。
+4. **契约唯一**：模块间只依赖 `webvuln/contracts/` 的抽象与 `models/schemas.py` 的模型；
+   "签什么"（待签载荷）也在契约层，避免应用层与证据层各写一份。
+5. **出口收敛**：`requests` 只存在于 `infrastructure/transport.py`；未注册目标在发包前拦截。
+6. **可插拔**：新增漏洞 = `detector/` 加检测器 + `attacker/attacks/` 加 `@register_attack` 函数
+   （**并记得在 `attacks/__init__.py` 登记**），其余模块零改动；缺攻击函数时该候选**挂起**而不是崩扫描。
 
 ## 五、测试与指标
 
@@ -98,42 +118,68 @@ Web(FastAPI) ─▶ Pipeline(四段闭环编排) ─▶ ┌ DetectorEngine ─ �
 | 测试文件 | 覆盖内容 | 用例数 |
 |---|---|---|
 | `test_api_roles.py` | 登录、双人审批、扫描→报告→签署全流程、角色门禁 | 2 |
+| `test_approval_execution.py` | 中危"批准后执行"路径、审批留痕、重复审批、越权放行 | 4 |
+| `test_architecture.py` | 分层依赖方向、报告/路由不写 SQL、组合根唯一 | 8 |
 | `test_budget.py` | 预算四项强制执行（时长/轮次/请求数/并发） | 4 |
+| `test_conclusion_signing.py` | Ed25519 签名/验签、载荷篡改、manifest 验签、INCONCLUSIVE 不可签 | 7 |
 | `test_detector_judgment.py` | 检测器判定自测：已知安全不误报、已知漏洞必命中 | 7 |
 | `test_egress.py` | 未注册零发包、越范围拦截、SSRF、自审拦截 | 4 |
+| `test_evaluation.py` | TP/FP/FN/TN 口径、"未度量"边界、报告读回 | 7 |
 | `test_evidence_manifest.py` | 运行身份 app_version、manifest 逐条索引、篡改检测 | 4 |
+| `test_evidence_protection.py` | 明文不落盘、错密钥/篡改密文必失败、加密不影响哈希链 | 7 |
 | `test_hash_chain.py` | 哈希链追加与篡改检测 | 2 |
+| `test_lab_end_to_end.py` | 靶场→扫描→评测→报告全链路，指标与真值一致 | 3 |
 | `test_llm_agent.py` | LLM 只能选白名单函数、非法 JSON 拒绝、无函数不调用 | 5 |
-| `test_rule_agent.py` | 规则决策、未知类型、元数据降级防线 | 3 |
+| `test_migrations.py` | v0.2.0 旧库非破坏性升级、迁移幂等 | 2 |
+| `test_rule_agent.py` | 规则决策、无匹配函数、元数据降级防线 | 3 |
 | `test_state_machine.py` | 端到端状态机、负样本、签署与不可签署 | 4 |
-| **合计** | | **35** |
+| **合计** | | **73** |
 
-指标口径：TP=CONFIRMED，FP=REJECTED，INCONCLUSIVE 单列；**FN 需要靶场真值集**，当前如实标注为 `null`（见 `eval/truth-set.md`）。
+指标口径（全项目唯一一份，见 `webvuln/report/reporter.py`）：
+TP=CONFIRMED、FP=REJECTED、INCONCLUSIVE 单列、PENDING=有候选无结论；
+**FN/TN/精确率/召回率来自真值集评测**——跑过 `lab-eval`/`truth-eval` 就有真实数字，
+没跑过就保持 `null`（未度量），绝不用 0 冒充。
 
 ## 六、目录
 
 ```
 brief/      需求契约（F1–F10、范围/反例、验收项↔测试对照）
-design/     规约（contracts / data-model / behavior）+ ADR（含前置调研）
-auth/       授权注册与审批记录（运行时落 data/，导出见 manifest）
-eval/       判定标准、真值集说明、真实运行证据
-evidence/   运行证据（chain.jsonl + manifest，运行时生成）
-release/    发布与回滚（git tag 流程、证据恢复验证）
+design/     规约（contracts / data-model / behavior）+ ADR-0001…0012（含前置调研）
+eval/       判定标准、真值集说明、真实运行证据（含 2026-12-08 靶场实测）
+release/    发布与回滚（git tag 流程、证据恢复验证、rollback.py 演练）
 review/     互评、变更记录、签署
-webvuln/    源码（契约、检测、决策、授权、攻击、证据、报告、Web）
-frontend/   Vue3 界面
-tests/      pytest（9 文件 35 用例）
-scripts/    verify.cmd / verify.ps1 / apply-upgrade.*
+webvuln/
+  contracts/      8+ 个抽象契约（谁可以依赖谁的唯一来源）
+  models/         跨层 pydantic 模型
+  application/    用例编排：ScanService（四段闭环）、EvaluationService（真值集）
+  infrastructure/ 仓储（唯一写 SQL 的地方）、HTTP 传输适配器
+  detector/       5 个检测器（SQLi/XSS/LFI/IDOR/配置暴露）
+  attacker/       白名单攻击函数库 + 执行器
+  agent/          规则 Agent / LLM Agent / 决策缓存
+  authz/          授权注册、双人审批、唯一网络出口
+  evidence/       哈希链存储、AES-GCM 加密、Ed25519 签名、密钥生成
+  report/         报告与指标（唯一口径）
+  lab/            离线靶场（源码级真值，不依赖 Docker）
+  sim/            离线模拟演示（MockTransport）
+  web/            FastAPI 路由
+  bootstrap.py    组合根
+  container.py    门面（属性名与 v0.2.0 兼容）
+frontend/   Vue3 界面（含 Stats 统计页：零依赖内联 SVG 图表）
+tests/      pytest（27 文件 164 用例）
+scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py
 ```
 
 ## 七、已知边界（诚实声明）
 
-1. **LLM Agent 未接真实模型 API**：`LLMAgent` 与 `DecisionLLM` 协议已就绪，测试用不触网的 `ScriptedLLM`；接入只需传 `llm_provider`。
-2. **靶场真值集未部署**：FN/TN 无法计算，报告如实写 `null`，不编造指标。
-3. **证据原文未加密**：当前为落盘 + 哈希链 + 访问留痕（计划书 M5 增强项）。
-4. **签署未做密钥签名**：manifest 预留 `signature: null` 字段。
-5. **检测器仅 SQLi / XSS / LFI 三类**：IDOR、配置类为规划中（无对应攻击函数时候选会挂起并留痕）。
-6. **前端未做图表可视化**：表格 + 状态徽标 + 导出 MD/HTML（F8 的图表为后续项）。
+1. **LLM Agent 未接真实模型 API**：`LLMAgent` 与 `DecisionLLM` 协议已就绪，测试用不触网的 `ScriptedLLM`；
+   配 `WEBVULN_LLM_API_KEY` + `WEBVULN_AGENT_MODE=llm` 即可切真实模型（配错会显式报错，不静默降级）。
+2. **真值集是本项目内置的离线靶场**，不是 DVWA：`docker-compose` 里的 DVWA 配置保留但未验证
+   （本机无 Docker）。靶场真值由 `lab/target.py` 源码给出，换 DVWA 需重新填 `eval/truth-set.md` 真值表。
+3. **检测器 5 类**（SQLi/XSS/LFI/IDOR/配置暴露），均为"验证存在性"的最小动作，不做利用。
+4. **前端未在本机构建验证**：本机未安装 node 依赖，`Stats.vue` 等改动未经 `npm run build` 编译；
+   Vue 语法按现有组件风格编写，风险点见 `docs/COMPLETION.md` 第 7 节。
+5. **演示密钥**：`lab-eval --with-crypto` 会把生成的演示密钥写到输出目录（`demo-keys.json`），
+   仅用于本地复现，禁止用于任何真实环境。
 
 ## 八、安全与合规
 

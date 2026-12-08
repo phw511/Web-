@@ -6,11 +6,14 @@
 
 
 def test_records_carry_app_version(container):
+    # 断言"记录带的是本次运行版本"，而不是某个写死的版本号：
+    # 版本号会随交付递增（0.2.0 → 0.3.0 → 1.0.0），写死会让每次发版都误报。
+    running_version = container.settings.app_version
     container.evidence.append("scan-1", "scan_start", {"a": 1})
     rec = container.evidence.for_scan("scan-1")[0]
-    assert rec.app_version == "0.2.0"   # 与 Settings.app_version 默认一致
+    assert rec.app_version == running_version
     m = container.evidence.manifest()
-    assert m["app_version"] == "0.2.0"
+    assert m["app_version"] == running_version
     entry = m["records"][0]
     assert entry["kind"] == "scan_start"
     assert entry["hash"] == rec.hash
@@ -20,11 +23,12 @@ def test_records_carry_app_version(container):
 def test_records_distinguish_versions(container):
     # 同一证据链中，不同版本写入的记录可按 app_version 区分归属
     store = container.evidence
+    running_version = store.app_version
     store.append("scan-1", "scan_start", {})
     store.app_version = "9.9.9"
     store.append("scan-2", "scan_start", {})
     versions = {r.app_version for r in store._iter_records()}
-    assert versions == {"0.2.0", "9.9.9"}
+    assert versions == {running_version, "9.9.9"}
 
 
 def test_manifest_links_records_to_conclusions(container, approved_target):

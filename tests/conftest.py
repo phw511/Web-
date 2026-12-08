@@ -70,7 +70,8 @@ def container(tmp_path):
     settings = Settings(
         db_path=str(tmp_path / "app.db"),
         evidence_dir=str(tmp_path / "evidence"),
-        jwt_secret="test-secret",
+        # 必须通过 Settings.validate_security()：默认密钥/短密钥会被 Web 入口拒绝
+        jwt_secret="test-only-secret-0123456789abcdef",
     )
     c = Container(settings)
     c.transport = FakeVulnTransport(vulnerable=True)

@@ -67,4 +67,4 @@ Python 3.10+ / FastAPI + uvicorn / pydantic v2 / SQLite（stdlib）/ 手写 HS25
 - `python -m webvuln.cli serve` 后访问 `/docs` 能看到全部端点；
 - `tests/test_api_roles.py` 覆盖登录与角色门禁；
 - 本机实测：`python -m venv .venv` + `pip install -r requirements.txt` 一次装完（35 个包），
-  `pytest -q` → **35 passed**。
+  `pytest -q` → **164 passed**（v1.0.2）。

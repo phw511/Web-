@@ -13,6 +13,10 @@ from webvuln.web.routers import approvals, auth, conclusions, evidence, reports,
 def create_app(settings: Settings | None = None,
                container: Container | None = None) -> FastAPI:
     s = settings or load_settings()
+    # 令牌密钥自检放在 Web 入口而不是 Container：CLI 的离线命令（sim-demo / scan）
+    # 没有不可信调用方，不该因为没设密钥就跑不起来；而一旦对外提供 HTTP 接口，
+    # 默认密钥就意味着任何人都能签出 role=admin 的令牌，必须在启动时硬拦。
+    s.validate_security()
     c = container or Container(s)
     app = FastAPI(title="WebVuln 平台", version=s.app_version or __version__)
     app.add_middleware(
@@ -40,4 +44,14 @@ def create_app(settings: Settings | None = None,
     return app
 
 
-app = create_app()
+def __getattr__(name: str):
+    """懒加载模块级 `app`：`uvicorn webvuln.web.app:app` 仍可用，
+    但 `import webvuln.web.app` 不会顺手建库建目录。
+
+    v1.0.0 在模块顶层直接 `app = create_app()`，导致任何 `import`（包括测试
+    只想要 `create_app` 函数时）都会在 CWD 下生成 `data/app.db` 与 `evidence/`。
+    那是导入副作用，不是使用行为。
+    """
+    if name == "app":
+        return create_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

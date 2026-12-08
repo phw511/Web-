@@ -3,6 +3,13 @@ __pycache__/
 .venv/
 data/
 evidence/
+evidence.anchor.json
+*.anchor.json
 node_modules/
 dist/
 .env
+sim_out/
+lab_out/
+.rollback_drill/
+snapshots/
+*.bak-*

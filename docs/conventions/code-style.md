@@ -6,13 +6,19 @@
 |---|---|---|
 | `contracts/` | 标准库、`models/schemas` | 任何实现、任何第三方 |
 | `models/` | 标准库、pydantic | 任何其它项目模块 |
-| `detector/`、`attacker/attacks/` | `contracts/`、`models/` | `requests`、`socket`、`pipeline`、`web` |
-| `authz/`、`budget/`、`evidence/`、`report/` | `contracts/`、`models/`、`db/` | `web/`、`detector/` |
-| `pipeline.py` | `contracts/`、`models/`、`db/` | 任何具体实现（detector/agent/attacker 的具体类） |
-| `container.py` | 全部（组装根，唯一例外） | — |
-| `web/` | `container`、`contracts`、`models` | — |
+| `detector/`、`attacker/attacks/` | `contracts/`、`models/` | `requests`、`socket`、`application`、`web` |
+| `authz/`、`budget/`、`evidence/`、`report/` | `contracts/`、`models/`、`infrastructure/` | `web/`、`detector/` |
+| `infrastructure/` | `contracts/`、`models/`、`db/`、标准库、第三方驱动 | `application/`、`web/`、`detector/` |
+| `application/` | `contracts/`、`models/`、`infrastructure/`、`config` | 任何具体实现（detector/agent/attacker/evidence/web）、`requests` |
+| `lab/` | `contracts/`、`models/`、标准库 | `web/` |
+| `bootstrap.py` | 全部（组合根，唯一例外） | — |
+| `container.py` | `bootstrap`、`config`、`contracts`、`agent.llm_agent` | 具体实现的构造（一律交给 bootstrap） |
+| `web/`、`cli.py` | `container`、`contracts`、`models` | 具体实现 |
+| `pipeline.py` | 仅兼容垫片，re-export `application.scan_service` | — |
 
-违反以上任一行的 import，评审直接打回。
+违反以上任一行的 import，评审直接打回；`tests/test_architecture.py` 会用 AST 自动检查
+`application` / `contracts` / `detector` / `report` 四层的越界依赖，以及
+"`report/` 与 `web/routers/` 不得出现 SQL"。
 
 ## 2. 命名
 
@@ -65,3 +71,39 @@
 - **`.cmd` / `.ps1` 一律只用 ASCII**（`cmd.exe` 按 OEM 代码页解析、PS 5.1 无 BOM 按 ANSI 读，
   中文会把整行拆坏——本项目已踩过这个坑）；
 - 行宽 100 字符以内，缩进 4 空格（Python）/ 2 空格（JS、Vue）。
+
+## 8. 并发与安全（v1.0.1 新增，均为踩过坑后定下的硬规则）
+
+- **数据库只经 `Database`**：不要自己 `sqlite3.connect()`。`Database` 内部持一把
+  `RLock`，并在连接上开了 WAL + `busy_timeout`；绕开它就没有互斥。
+  `check_same_thread=False` 只是"允许"跨线程，**不做任何串行化**。
+- **复合操作必须整体持锁**：`FileEvidenceStore.append()` 是"读链头 → 算哈希 → 追加 →
+  更新索引 → 更新锚点"，中间任何一步被别的线程插进来，链就分叉。
+  写新的"读一次再写一次"逻辑时，先问一句"两个线程同时跑会怎样"。
+- **网络发送必须用 `send_pinned(spec, ip)`**：`ip` 必须是出口层刚校验过的那个。
+  传 hostname 回去让底层再解析一次，等于把 TOCTOU 洞又打开。
+- **不要 `trust_env=True`**：环境代理会替我们解析域名，让 SSRF 校验失效。
+- **路径比较前先规整**：任何"前缀匹配授权范围"的地方都要先 `normalize_scope_path()`，
+  并拒绝 `..` 段（含多重百分号编码）。
+- **安全相关的默认值必须让服务起不来**：默认密钥、默认口令、默认关闭的鉴权，
+  一律在入口处抛异常，不要只打日志。告警会被忽略。
+- **检测器宁可漏报不可误报**：关键字表只收"只有报错才会出现"的短语，
+  产品名（mysql / sqlite / nginx）不是证据；基于长度/计时的判据必须有对照与复验。
+
+## 9. 判定口径（v1.0.2 新增）
+
+- **同一件事只能有一份判定实现**。检测器与攻击函数都要回答"这个响应算不算命中"，
+  就必须调用同一个函数。各写一份阈值不会立刻出错，只会让两边慢慢分叉，最后同一
+  个页面上给出相反结论——而用户看到的是攻击函数那一份。
+- **探测载荷放契约层**（`contracts/verdict.py`）。载荷不是实现细节，它决定了"什么
+  样的响应算证据"。散在检测器和攻击函数里各一份，改一处忘一处就会漏检。
+- **差异判定必须带复验**：同一请求重放两次拿不到逐字节相同的响应，这个页面就
+  不适合用长度/内容差异作证据。宁可漏报——误报会让使用者直接关掉告警。
+- **不要用"通用语法字符"当特征**。`=`、`<`、`/`、`"` 在 HTML 里到处都是。特征必须
+  是"只在该文件/该错误里才会出现"的短语。反面教材：`config_probe` 曾用 `"="` 判
+  `.env` 泄露，结果任何 200 页面都命中，而 `matched` 直接决定结论是"已复现"。
+- **靶场不许按检测器的载荷字面量分支**。靶场要像真实应用一样执行 SQL、渲染模板、
+  归一化路径，让判据来自语言语义。`if "1'='1" in q` 这种写法测出来的 100% 是自证。
+  `tests/test_lab_semantic.py` 有 AST/正则守卫，会拦住这类回退。
+- **判定的失败必须能解释**。`verify()` 返回 `False` 不够，要说清是第几条记录的哈希
+  不符、还是锚点不一致（`verify_report()["reason"]`）。评审方不该靠猜。

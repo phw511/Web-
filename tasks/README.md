@@ -36,8 +36,12 @@
 | T-06 | 攻击函数库与执行器（白名单 + 分级） | M3a | ✅ done | `test_state_machine.py`（部分） |
 | T-07 | 证据层：哈希链 + manifest + 运行身份 | M5 | ✅ done | `test_hash_chain.py`（2）、`test_evidence_manifest.py`（4） |
 | T-08 | 编排与预算四项强制 + 状态机 | M3a | ✅ done | `test_budget.py`（4）、`test_state_machine.py`（4） |
-| T-09 | Web 层与前端四页 | M4 | ⚠️ partial | `test_api_roles.py`（2） |
-| T-10 | 评测与交付（测试/证据/文档/回滚） | M6/M7 | ⚠️ partial | 全量 35 条 + `sim-demo` |
+| T-09 | Web 层与前端五页（含统计图表） | M4 | ✅ done | `test_api_roles.py`（2） |
+| T-10 | 评测与交付（测试/证据/文档/回滚） | M6/M7 | ✅ done | 全量 164 条 + `sim-demo` + `rollback.py drill` |
+| T-11 | 分层重构与组合根 | M1 | ✅ done | `test_architecture.py`（8） |
+| T-12 | 离线靶场与真值集评测 | M2/M6 | ✅ done | `test_evaluation.py`（7）、`test_lab_end_to_end.py`（3） |
+| T-13 | 并发安全与出口加固（v1.0.1 缺陷修复） | M5/M7 | ✅ done | `test_concurrency.py`、`test_evidence_anchor.py`、`test_egress_hardening.py`、`test_lab_negatives.py`、`test_security_defaults.py` |
+| T-14 | 结论正确性与真值可信度（v1.0.2 缺陷修复） | M2/M5/M6 | ✅ done | `test_verdict.py`、`test_config_probe.py`、`test_anchor_external.py`、`test_lab_semantic.py` |
 
 ## 3. 任务拆分原则
 

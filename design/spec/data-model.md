@@ -3,7 +3,7 @@
 > 数据库是 SQLite（`webvuln/db/database.py`，`SCHEMA` 内联）。**表结构即契约**：
 > 改表必须同时改本文 + 迁移说明（当前无第三方 ORM / 无迁移框架，靠 `CREATE TABLE IF NOT EXISTS`）。
 
-## 1. 表清单（9 张）
+## 1. 表清单（12 张）
 
 | 表 | 用途 | 主键 | 关键约束 |
 |---|---|---|---|
@@ -11,11 +11,17 @@
 | `targets` | 授权目标 | `id` | `url` 唯一（规范化 origin）；`status ∈ {pending,approved,rejected}` |
 | `scans` | 扫描运行 | `id` | `status ∈ {running,finished,stopped_budget,failed}`（0.2.0 新增后两个） |
 | `candidates` | 检测候选 | `id` | 关联 `scan_id`、`target_id` |
-| `decisions` | Agent 决策 | `id` | 关联 `candidate_id`；含 `risk_level`、`decision_source` |
+| `decisions` | Agent 决策 | `id` | 关联 `candidate_id`；含 `risk_level`、`decision_source`、`cache_hit` |
 | `approvals` | 审批记录 | `id` | `kind ∈ {target,attack}`、`action ∈ {approve,reject}`、`reason` 必填 |
 | `attack_runs` | 攻击执行结果 | `id` | `decision_id` **UNIQUE**：同一决策不可重复执行 |
-| `conclusions` | 结论 | `id` | `candidate_id` **UNIQUE**：一个候选只能有一个结论 |
-| `evidence_index` | 证据索引 | `id` | 每条证据一行，便于 SQL 查询；真身在 chain.jsonl |
+| `conclusions` | 结论 | `id` | `candidate_id` **UNIQUE**；含 `signature`/`signature_key_id`/`signed_payload_hash` |
+| `evidence_index` | 证据索引 | `id` | 每条证据一行；含 `scan_seq`（扫描内序号）、`encrypted`、`signature` |
+| `decision_cache` | LLM 决策缓存（0.3.0） | `cache_key` | `response_json` + `created_at` + `hits`，按 TTL 过期 |
+| `truth_entries` | 真值集（1.0.0） | `id` | `UNIQUE(benchmark,vuln_type,endpoint,parameter)`；**列名 `is_vulnerable`** |
+| `evaluation_runs` | 评测运行（1.0.0） | `id` | `scan_id` + `benchmark` + `metrics_json` |
+
+> ⚠️ `truth_entries` 的列名必须是 `is_vulnerable` 而不是 `exists`：
+> `exists` 是 SQL 关键字，直接用会让建表语句语法错误（v0.3.0 中间版踩过这个坑）。
 
 ## 2. 状态与枚举
 
@@ -95,6 +101,9 @@ prev_hash_0 = "GENESIS"
 | 场景 | 做法 |
 |---|---|
 | 新增表 | 追加到 `SCHEMA`，`IF NOT EXISTS` 自动生效 |
-| 新增列 | SQLite `ALTER TABLE ... ADD COLUMN`（手工，写进本次变更说明） |
+| 新增列 | 由 `db/migrations.py` 的 `run_migrations()` 幂等补齐（`PRAGMA user_version` 控制版本） |
 | 破坏性变更 | 不允许静默执行：必须写迁移脚本 + 在 `release/rollback.md` 记回退方式 |
-| 旧证据链 | 由哈希兼容规则保证；若确需重建，删除 `evidence/` 并重跑（会失去历史链，需在 release 记录） |
+| 旧证据链 | 由哈希兼容规则保证（空的可选字段不入链）；若确需重建，删除 `evidence/` 并重跑（会失去历史链，需在 release 记录） |
+
+迁移的验收口径：`tests/test_migrations.py` 用一份 v0.2.0 结构的旧库验证
+"数据一条不少 + 新列以默认值补齐 + 迁移可重复执行"。

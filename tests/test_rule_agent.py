@@ -23,8 +23,10 @@ def test_rule_agent_decision():
 
 
 def test_unknown_vuln_raises():
+    # v1.0.0 起 IDOR/CONFIG 也已有白名单函数，"注册表里没有匹配函数"这一情形
+    # 改用空注册表表达（意图不变：没有可执行的验证函数就不该给出决策）。
     with pytest.raises(AgentDecisionError):
-        RuleAgent().decide(_cand(VulnType.IDOR), default_registry())
+        RuleAgent().decide(_cand(VulnType.IDOR), AttackRegistry())
 
 
 def test_low_risk_metadata_guard():
