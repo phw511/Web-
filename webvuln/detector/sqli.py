@@ -68,9 +68,14 @@ class SQLiDetector(BaseDetector):
         params = list(base.params.keys()) or ["q"]
 
         try:
-            baseline = gateway.send(base).body
+            baseline_resp = gateway.send(base)
+            baseline = baseline_resp.body
+            baseline_replay = gateway.send(base).body
         except Exception:
             return candidates
+        # 动态页面（时间戳/CSRF token）上基线自己都在变，任何"载荷 vs 基线"
+        # 的长度差都是噪声。严格重放口径：基线必须先自证稳定。
+        baseline_stable = (baseline == baseline_replay)
 
         for pname in params:
             signals: list[str] = []
@@ -94,10 +99,10 @@ class SQLiDetector(BaseDetector):
                     signals.append(
                         f"布尔型信号：{bool_verdict.reason}（基线 {len(baseline)} 字节）")
 
-                if not signals:
-                    # 补充载荷：判据 = 载荷响应与基线有长度差异 + 载荷自身
-                    # 重放逐字节一致。仍沿用 DIFF_THRESHOLD 与严格重放，
-                    # 不引入宽松阈值——用户明确选择保持严格重放口径。
+                if not signals and baseline_stable:
+                    # 补充载荷：判据 = 载荷响应与基线有长度差异 + 基线自身
+                    # 与载荷自身都重放逐字节一致。仍沿用 DIFF_THRESHOLD 与
+                    # 严格重放口径，不引入宽松阈值。
                     for tag, payload, desc in SQLI_PAYLOAD_VARIANTS[2:]:
                         try:
                             a = self._probe(gateway, base, pname, payload)

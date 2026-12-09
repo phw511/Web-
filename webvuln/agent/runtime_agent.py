@@ -40,9 +40,10 @@ class RuntimeConfigAgent(DecisionAgent):
                                  self.settings.llm_cache_ttl_seconds)
 
     def decide(self, candidate: FindingCandidate,
-               registry: AttackRegistry) -> AttackDecision:
+               registry: AttackRegistry, context=None) -> AttackDecision:
+        """v1.1.0：透传决策上下文，否则切到任一 Agent 都会丢失原始证据。"""
         cfg = get_config(self.db)
         if (cfg["enabled"] and cfg["base_url"] and cfg["model"]
                 and cfg["api_key"]):
-            return self._build_llm_agent(cfg).decide(candidate, registry)
-        return self.default.decide(candidate, registry)
+            return self._build_llm_agent(cfg).decide(candidate, registry, context)
+        return self.default.decide(candidate, registry, context)
