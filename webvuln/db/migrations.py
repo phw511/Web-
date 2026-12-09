@@ -7,7 +7,7 @@ v2：补 `evidence_anchor` 表（v1.0.1）。哈希链本身无法发现"尾部�
 """
 import sqlite3
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def cols(c, t):
@@ -45,5 +45,16 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT 
   head_hash TEXT NOT NULL,
   record_count INTEGER NOT NULL,
   updated_at TEXT NOT NULL
+);""")
+    if v < 3:
+        c.executescript("""CREATE TABLE IF NOT EXISTS llm_config(
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  provider TEXT NOT NULL DEFAULT 'openai',
+  base_url TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  api_key TEXT NOT NULL DEFAULT '',
+  updated_at TEXT,
+  updated_by TEXT
 );""")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

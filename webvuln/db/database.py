@@ -135,6 +135,16 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(
   metrics_json TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS llm_config(
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  provider TEXT NOT NULL DEFAULT 'openai',
+  base_url TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  api_key TEXT NOT NULL DEFAULT '',
+  updated_at TEXT,
+  updated_by TEXT
+);
 -- v1.0.1 的锚点表。v1.0.2 起锚点改为"证据目录之外的独立文件 + Ed25519 签名"
 -- （见 webvuln/evidence/anchor.py），因为同库存储挡不住"能改链也能改这张表"的攻击者。
 -- 表保留不删：删表是破坏性迁移，且旧库升级后仍可能需要读回历史锚点。

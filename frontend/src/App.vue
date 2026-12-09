@@ -5,6 +5,7 @@
     <router-link to="/scans">扫描</router-link>
     <router-link to="/approvals">审批</router-link>
     <router-link to="/evidence">证据</router-link>
+    <router-link to="/settings">API 密钥</router-link>
     <router-link to="/stats">统计</router-link>
     <span class="sp"></span>
     <span>{{ role }}</span><a href="#" @click.prevent="logout">退出</a>

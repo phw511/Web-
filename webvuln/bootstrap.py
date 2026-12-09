@@ -18,6 +18,7 @@ from webvuln.agent.cache import ResilientLLMAgent
 from webvuln.agent.llm_agent import DecisionLLM
 from webvuln.agent.openai_llm import OpenAICompatibleLLM
 from webvuln.agent.rule_agent import RuleAgent
+from webvuln.agent.runtime_agent import RuntimeConfigAgent
 from webvuln.application.evaluation_service import EvaluationService
 from webvuln.application.scan_service import ScanService
 from webvuln.attacker.attacks import *  # noqa: F401,F403  导入即注册白名单攻击函数
@@ -126,7 +127,7 @@ def build_components(
     authorizer = AuthorizerService(db)
     registry = build_registry()
     engine = build_engine(gateway)
-    agent = build_agent(settings, db, llm_provider)
+    agent = RuntimeConfigAgent(db, settings, build_agent(settings, db, llm_provider))
     executor = AttackExecutor(registry, gateway, evidence, budget)
 
     scan_service = ScanService(

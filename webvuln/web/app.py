@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from webvuln import __version__
 from webvuln.config import Settings, load_settings
 from webvuln.container import Container
-from webvuln.web.routers import approvals, auth, conclusions, evidence, reports, scans, targets
+from webvuln.web.routers import approvals, auth, conclusions, evidence, llmconfig, reports, scans, targets
 
 
 def create_app(settings: Settings | None = None,
@@ -24,7 +24,7 @@ def create_app(settings: Settings | None = None,
     )
     app.state.container = c
     for r in (auth.router, targets.router, scans.router, approvals.router,
-              conclusions.router, evidence.router, reports.router):
+              conclusions.router, evidence.router, reports.router, llmconfig.router):
         app.include_router(r)
 
     @app.get("/api/health")
