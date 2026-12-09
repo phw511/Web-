@@ -59,6 +59,15 @@ class AttackRegistry:
                 return fn
         return None
 
+    def for_vuln_all(self, vuln_type) -> list[AttackFunction]:
+        """同一漏洞类型的全部函数（v1.1 起一类可有多个载荷变体）。
+
+        `for_vuln()` 保留为"取第一个"，兼容既有调用方与测试；
+        规则 Agent 用本方法做按信号类型的精细选择。
+        """
+        return [fn for fn in self._functions.values()
+                if fn.meta.vuln_type == vuln_type]
+
     def all(self) -> list[AttackFunction]:
         return list(self._functions.values())
 

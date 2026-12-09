@@ -34,6 +34,15 @@ class VulnType(str, Enum):
     LFI = "lfi"
     IDOR = "idor"
     CONFIG = "config"
+    # v1.1.0 扩展：服务端三类 + 认证配置三类 + 模板反序列化两类
+    SSRF = "ssrf"
+    CMDI = "cmdi"
+    XXE = "xxe"
+    CORS = "cors"
+    JWT = "jwt"
+    REDIRECT = "redirect"
+    SSTI = "ssti"
+    DESER = "deser"
 
 
 class RiskLevel(str, Enum):
@@ -117,6 +126,10 @@ class FindingCandidate(BaseModel):
     claim: str                                 # 检测器自述证据（ClaimOnly 级）
     detector: str
     created_at: str
+    # v1.1.0：检测阶段的原始响应摘录，供 Agent 决策上下文使用（可为空，
+    # 旧检测器不填也不影响）。不放完整响应体，避免证据库膨胀。
+    response_excerpt: str = ""
+    response_status: int | None = None
 
 
 class AttackFunctionMeta(BaseModel):
@@ -126,6 +139,9 @@ class AttackFunctionMeta(BaseModel):
     reversible: bool
     side_effects: str                          # 副作用声明（供授权层与运行期校验）
     expected_signal: str                       # 判定规则：命中即 CONFIRMED
+    # v1.1.0：信号标签，供规则 Agent 按候选证据选更贴合的载荷变体。
+    # 空标签表示"该类型唯一实现"，任何信号都可用。
+    signal_tags: tuple[str, ...] = ()
 
 
 class AttackDecision(BaseModel):

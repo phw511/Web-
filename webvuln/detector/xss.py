@@ -10,12 +10,13 @@
 from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
+from webvuln.contracts.verdict import XSS_CANARIES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
 
-# 非执行型金丝雀：含一对尖括号标签，但无 onload/alert/script，本身不触发任何动作
-REFLECT_PROBE = "wvxss7k<svg>"
+# 兼容旧测试与旧调用方：主金丝雀仍是第一个变体
+REFLECT_PROBE = XSS_CANARIES[0][1]
 
 
 class XSSDetector(BaseDetector):
@@ -38,25 +39,35 @@ class XSSDetector(BaseDetector):
         candidates: list[FindingCandidate] = []
         params = list(base.params.keys()) or ["q"]
         for pname in params:
-            try:
-                body = self._probe(gateway, base, pname, REFLECT_PROBE)
-            except Exception:  # 网络错误等：该参数跳过，不误报
+            hit_probe = None
+            body = ""
+            idx = -1
+            # v1.1.0：遍历金丝雀变体，命中任一即停，仍是每参数一个候选。
+            for tag, probe, desc in XSS_CANARIES:
+                try:
+                    body = self._probe(gateway, base, pname, probe)
+                except Exception:  # 网络错误等：换下一个变体
+                    continue
+                idx = body.find(probe)
+                if idx >= 0:
+                    hit_probe = (tag, probe, desc)
+                    break
+
+            if hit_probe is None:
                 continue
 
-            idx = body.find(REFLECT_PROBE)
-            if idx < 0:
-                continue  # 未原样反射（可能已转义）→ 安全
-
+            tag, probe, desc = hit_probe
             start = max(0, idx - 40)
-            end = idx + len(REFLECT_PROBE) + 40
+            end = idx + len(probe) + 40
             excerpt = body[start:end].replace("\n", " ")
             claim = (
-                f"参数「{pname}」反射探测命中：金丝雀「{REFLECT_PROBE}」未转义原样"
-                f"出现在响应体中，出现位置上下文「{excerpt}」"
+                f"参数「{pname}」反射探测命中（{tag}型/{desc}）：金丝雀「{probe}」"
+                f"未转义原样出现在响应体中，出现位置上下文「{excerpt}」"
             )
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.XSS, endpoint=base.url, parameter=pname,
                 claim=claim, detector=self.name, created_at=now_iso(),
+                response_excerpt=excerpt,
             ))
         return candidates

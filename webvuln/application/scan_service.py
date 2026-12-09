@@ -15,13 +15,16 @@ from __future__ import annotations
 
 from typing import Optional
 
-from webvuln.contracts.agent import AgentDecisionError, DecisionAgent
+from webvuln.contracts.agent import (
+    AgentDecisionError, DecisionAgent, DecisionContext,
+)
 from webvuln.contracts.attack import AttackExecutorContract, AttackRegistry
 from webvuln.contracts.authz import AuthorizationError, Authorizer
 from webvuln.contracts.budget import (
     KIND_ROUNDS, KIND_TIME, BudgetExceeded, BudgetGuardContract,
 )
 from webvuln.contracts.detector import DetectorEngineContract
+from webvuln.contracts.discovery import DiscoveryContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.contracts.signing import ConclusionSigner, build_conclusion_payload
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
@@ -49,6 +52,7 @@ class ScanService:
         registry: AttackRegistry,
         budget: Optional[BudgetGuardContract] = None,
         signer: Optional[ConclusionSigner] = None,
+        discovery: Optional[DiscoveryContract] = None,
     ):
         self.scans = scans
         self.conclusions = conclusions
@@ -59,6 +63,7 @@ class ScanService:
         self.evidence = evidence
         self.registry = registry
         self.budget = budget
+        self.discovery = discovery
         # 签署器独立注入：签名能力不该藏在证据存储里（存储只负责存）
         self.signer = signer or getattr(evidence, "signer", None)
 
@@ -78,17 +83,33 @@ class ScanService:
 
         candidates_count = 0
         executed = pending = suspended = 0
+        discovered: list = []
         try:
-            self._check_time("检测启动")
-            candidates = self.engine.run(target, scan_id)
+            self._check_time("发现启动", scan_id)
+            if self.discovery is not None:
+                discovered = self.discovery.discover(target)
+                self.evidence.append(scan_id, "discovery", {
+                    "endpoints": [e.to_dict() for e in discovered],
+                    "count": len(discovered),
+                })
+
+            self._check_time("检测启动", scan_id)
+            candidates = self.engine.run(target, scan_id, discovered)
             candidates_count = len(candidates)
 
             for cand in candidates:
-                self._check_time("逐个候选决策前")
-                self._check_round()          # 轮次上限：超限即停，已处理部分保留
+                self._check_time("逐个候选决策前", scan_id)
+                self._check_round(scan_id)   # 轮次上限：超限即停，已处理部分保留
                 self.scans.add_candidate(cand)
+                context = DecisionContext(
+                    request_url=cand.endpoint,
+                    request_params={cand.parameter: ""},
+                    response_excerpt=cand.response_excerpt or "",
+                    response_status=cand.response_status,
+                    claim=cand.claim,
+                )
                 try:
-                    decision = self.agent.decide(cand, self.registry)
+                    decision = self.agent.decide(cand, self.registry, context)
                 except AgentDecisionError as exc:
                     suspended += 1
                     self.evidence.append(scan_id, "candidate_suspended", {
@@ -208,18 +229,18 @@ class ScanService:
         }
 
     # ------------------------------------------------------------------ 内部：预算
-    def _check_time(self, phase: str) -> None:
+    def _check_time(self, phase: str, scan_id: str | None = None) -> None:
         if self.budget is not None:
-            self.budget.check_time(phase)
+            self.budget.check_time(phase, scan_id)
 
-    def _check_round(self) -> None:
+    def _check_round(self, scan_id: str | None = None) -> None:
         if self.budget is not None:
-            self.budget.check_round()
+            self.budget.check_round(scan_id)
 
     def _record_budget_exceeded(self, scan_id: str, exc: BudgetExceeded) -> None:
         self.evidence.append(scan_id, "budget_exceeded", {
             "kind": exc.kind, "limit": exc.limit, "reason": str(exc),
-            "budget": self.budget.snapshot() if self.budget else {},
+            "budget": self.budget.snapshot(scan_id) if self.budget else {},
         })
 
     @staticmethod
@@ -252,9 +273,13 @@ class ScanService:
         result = self.executor.execute(decision, candidate, base, scan_id)
         self.scans.add_attack_run(decision.id, result)
         matched = result.matched
+        # v1.1.0 结论语义修正（P0）：验证攻击"未复现"不等于"漏洞不存在"。
+        # 载荷不适配、页面动态、WAF 干预都会让 matched=False，这些都不是否证
+        # 证据，只能标 INCONCLUSIVE（证据不足，按计划书 5.3 不签署）。
+        # 原实现直接标 REJECTED，把"没打中"当成"已排除"，是过度断言。
         return self._conclude(
             candidate,
-            CandidateState.CONFIRMED if matched else CandidateState.REJECTED,
+            CandidateState.CONFIRMED if matched else CandidateState.INCONCLUSIVE,
             EvidenceLevel.REPRODUCED if matched else EvidenceLevel.OBSERVED,
             decided_by="agent:" + decision.decision_source,
         )

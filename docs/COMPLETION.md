@@ -90,6 +90,7 @@ $ python scripts/rollback.py drill
 - 详细证据与复现步骤：`eval/evidence-1.0.2.md`（v1.0.2）、`eval/evidence-1.0.1.md`（v1.0.1）、`eval/evidence-2026-12-08.md`（v1.0.0）
 - 第一轮缺陷审计（v1.0.0 → v1.0.1）：`docs/AUDIT-2026-12-08.md`
 - 第二轮缺陷审计（v1.0.1 → v1.0.2）：`docs/AUDIT-round2-2026-12-08.md`
+- 第三轮能力扩展（v1.0.2 → v1.1.0）：`design/adr/ADR-0013-scan-capability-expansion.md`
 - 判定标准与真值集口径：`eval/truth-set.md`、`eval/truth-set-lab.json`
 - 两条告警均为第三方弃用提示（opentelemetry / starlette testclient），非本项目代码问题
 
@@ -101,6 +102,8 @@ $ python scripts/rollback.py drill
 | DVWA 真实靶场未验证 | 本机无 Docker；真值改用内置离线靶场（ADR-0010） | 计划 M2（可选） |
 | 真实 LLM 未接入 | 无 API key；按设计只保留可插拔骨架 + 离线 `ScriptedLLM` | 计划 M3b（可选） |
 | Docker 镜像未构建 | 本机无 Docker，`Dockerfile.*` 与 compose 未实跑 | 交付环境 |
+| 8 类新漏洞的真实检出率 | 新类型的靶场只覆盖"服务端真解析"的通用场景，未建独立真值条目；P/R 不可外推 | 计划 M2（DVWA 复评） |
+| 动态页面上的 SQLi 布尔盲注 | 沿用严格重放口径（ADR-0013 决定保持），带时间戳/CSRF token 的页面继续漏报 | 设计取舍 |
 | 高危攻击函数 | 白名单内暂无 high 风险函数，`signer` 放行分支只有单测覆盖 | 后续扩展 |
 | 组间证据挑战记录 | 组织项，未执行 | 计划第 7 章 |
 | 真实站点上的 FP 率 | 靶场已语义化（真 SQL / 真模板 / 真路径），但靶场与检测器仍是同一作者所写；负样本 10 条中 7 条是同一页面的惰性参数，样本量撑不起"真实 FP 率"的结论。需在 DVWA 或真实目标上复评 | 计划 M2 |

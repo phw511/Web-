@@ -13,8 +13,12 @@ def test_full_pipeline_low_risk(container, approved_target):
     replay = container.pipeline.replay(result["scan_id"])
     assert replay["verified"] is True
     kinds = [t["kind"] for t in replay["timeline"]]
-    assert kinds == ["scan_start", "decision", "approval",
-                     "attack_request", "attack_response", "state_change"]
+    # v1.1.0 起扫描以发现阶段开场（discovery 记录爬到的端点/参数），
+    # 其余事件顺序不变。用过滤后的序列断言核心状态机，另单独断言 discovery。
+    assert kinds[0] == "scan_start"
+    assert kinds[1] == "discovery"
+    assert kinds[2:] == ["decision", "approval",
+                         "attack_request", "attack_response", "state_change"]
 
 
 def test_negative_target_rejected(container):

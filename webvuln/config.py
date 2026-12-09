@@ -19,12 +19,16 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.0.2"
+    app_version: str = "1.1.0"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300
     max_attack_requests_per_target: int = 50
     max_concurrency: int = 2
+    # 站点发现上限（v1.1.0）：独立于攻击预算，防止爬虫把扫描拖死或越界
+    discovery_max_pages: int = 12
+    discovery_max_depth: int = 2
+    discovery_same_origin_only: bool = True
     evidence_master_keys_json: str = ""
     evidence_active_key_id: str = "v1"
     signing_private_key: str = ""
@@ -66,6 +70,9 @@ def load_settings():
     s.agent_mode=_s("WEBVULN_AGENT_MODE",s.agent_mode).lower(); s.llm_rounds_per_target=_i("WEBVULN_LLM_ROUNDS",s.llm_rounds_per_target)
     s.scan_timeout_seconds=_i("WEBVULN_SCAN_TIMEOUT",s.scan_timeout_seconds); s.max_attack_requests_per_target=_i("WEBVULN_MAX_ATTACK_REQUESTS",s.max_attack_requests_per_target)
     s.max_concurrency=_i("WEBVULN_MAX_CONCURRENCY",s.max_concurrency)
+    s.discovery_max_pages=_i("WEBVULN_DISCOVERY_MAX_PAGES",s.discovery_max_pages)
+    s.discovery_max_depth=_i("WEBVULN_DISCOVERY_MAX_DEPTH",s.discovery_max_depth)
+    s.discovery_same_origin_only=os.environ.get("WEBVULN_DISCOVERY_CROSS_ORIGIN","").lower() not in ("1","true","yes")
     s.evidence_master_keys_json=_s("WEBVULN_EVIDENCE_MASTER_KEYS",s.evidence_master_keys_json)
     single=_s("WEBVULN_EVIDENCE_MASTER_KEY","")
     if not s.evidence_master_keys_json and single: s.evidence_master_keys_json=json.dumps({s.evidence_active_key_id:single})

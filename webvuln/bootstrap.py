@@ -32,11 +32,20 @@ from webvuln.contracts.attack import AttackRegistry, default_registry
 from webvuln.contracts.budget import BudgetGuardContract
 from webvuln.contracts.transport import Transport
 from webvuln.db.database import Database
+from webvuln.discovery.crawler import ScopeCrawler
+from webvuln.discovery.null import NullDiscoverer
+from webvuln.detector.auth_config import (
+    CORSDetector, JWTDetector, RedirectDetector,
+)
 from webvuln.detector.config import ConfigExposureDetector
 from webvuln.detector.engine import DetectorEngine
 from webvuln.detector.idor import IDORDetector
 from webvuln.detector.lfi import LFIDetector
+from webvuln.detector.server_side import (
+    CmdIDetector, SSRFDetector, XXEDetector,
+)
 from webvuln.detector.sqli import SQLiDetector
+from webvuln.detector.template_deser import DeserDetector, SSTIDetector
 from webvuln.detector.xss import XSSDetector
 from webvuln.evidence.protection import EnvelopeEvidenceProtector
 from webvuln.evidence.signer import Ed25519ConclusionSigner
@@ -96,6 +105,9 @@ def build_engine(gateway: EgressGateway) -> DetectorEngine:
     return DetectorEngine(gateway, [
         SQLiDetector(), XSSDetector(), LFIDetector(), IDORDetector(),
         ConfigExposureDetector(),
+        SSRFDetector(), CmdIDetector(), XXEDetector(),
+        CORSDetector(), JWTDetector(), RedirectDetector(),
+        SSTIDetector(), DeserDetector(),
     ])
 
 
@@ -130,9 +142,14 @@ def build_components(
     agent = RuntimeConfigAgent(db, settings, build_agent(settings, db, llm_provider))
     executor = AttackExecutor(registry, gateway, evidence, budget)
 
+    # 发现层：默认真爬虫（scope 内有界）；discovery_max_pages=0 时退化为
+    # 空发现器，便于离线测试锁定扫描面，不必伪造爬虫实现。
+    discoverer = (NullDiscoverer() if settings.discovery_max_pages <= 0
+                  else ScopeCrawler(settings, gateway))
+
     scan_service = ScanService(
         scans, conclusions, authorizer, engine, agent, executor, evidence,
-        registry, budget, signer,
+        registry, budget, signer, discoverer,
     )
     evaluations = EvaluationService(scans, conclusions, truth, evaluation_runs)
     reporter = ReporterService(db, evaluations)
@@ -140,6 +157,7 @@ def build_components(
     return SimpleNamespace(
         settings=settings, db=db, protector=protector, signer=signer,
         evidence=evidence, transport=transport, budget=budget, gateway=gateway,
+        discoverer=discoverer,
         authorizer=authorizer, registry=registry, engine=engine, agent=agent,
         executor=executor, pipeline=scan_service, evaluations=evaluations,
         reporter=reporter, scans=scans, conclusions=conclusions, truth=truth,

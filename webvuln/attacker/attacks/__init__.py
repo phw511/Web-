@@ -9,3 +9,6 @@ from webvuln.attacker.attacks import xss_probe  # noqa: F401  （注册副作用
 from webvuln.attacker.attacks import lfi_probe  # noqa: F401  （注册副作用）
 from webvuln.attacker.attacks import idor_probe  # noqa: F401  （注册副作用）
 from webvuln.attacker.attacks import config_probe  # noqa: F401  （注册副作用）
+from webvuln.attacker.attacks import server_side_probe  # noqa: F401
+from webvuln.attacker.attacks import auth_config_probe  # noqa: F401
+from webvuln.attacker.attacks import template_deser_probe  # noqa: F401

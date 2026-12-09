@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
+from webvuln.contracts.verdict import LFI_PAYLOAD_VARIANTS
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
 
-TRAVERSAL_PAYLOAD = "../../../../etc/passwd"
+TRAVERSAL_PAYLOAD = LFI_PAYLOAD_VARIANTS[0][1]
 OS_INDICATORS = ("root:x:0:0:", "[extensions]", "boot loader")
 
 
@@ -29,22 +30,31 @@ class LFIDetector(BaseDetector):
         candidates: list[FindingCandidate] = []
         params = list(base.params.keys()) or ["page"]
         for pname in params:
-            spec = base.model_copy(update={
-                "params": {**base.params, pname: TRAVERSAL_PAYLOAD}
-            })
-            try:
-                body = gateway.send(spec).body
-            except Exception:  # 网络错误等：该参数跳过，不误报
-                continue
-            hit = next((k for k in OS_INDICATORS if k in body), None)
-            if not hit:
+            hit_payload = None
+            body = ""
+            hit = None
+            # v1.1.0：遍历穿越载荷编码变体，命中任一即停（每参数一个候选）。
+            for tag, payload, _desc in LFI_PAYLOAD_VARIANTS:
+                spec = base.model_copy(update={
+                    "params": {**base.params, pname: payload}
+                })
+                try:
+                    body = gateway.send(spec).body
+                except Exception:  # 网络错误等：换下一个变体
+                    continue
+                hit = next((k for k in OS_INDICATORS if k in body), None)
+                if hit:
+                    hit_payload = (tag, payload)
+                    break
+            if hit is None:
                 continue
             excerpt = body[:200].replace("\n", " ")
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.LFI, endpoint=base.url, parameter=pname,
-                claim=f"参数「{pname}」路径穿越探测命中：注入「{TRAVERSAL_PAYLOAD}」后"
-                      f"响应出现系统文件特征「{hit}」，摘录「{excerpt}」",
+                claim=f"参数「{pname}」路径穿越探测命中（{hit_payload[0]}型）："
+                      f"注入「{hit_payload[1]}」后响应出现系统文件特征「{hit}」，"
+                      f"摘录「{excerpt}」",
                 detector=self.name, created_at=now_iso(),
             ))
         return candidates

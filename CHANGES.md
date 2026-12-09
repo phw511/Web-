@@ -1,5 +1,33 @@
 # 变更清单
 
+## v1.1.0（2026-12-09）：扫描能力扩展
+
+> 基准：`Web--main-v1.0.2.zip`。实测：`182 passed`；`lab-eval` 仍为
+> TP=5/FP=0/FN=0/TN=10；真爬虫/8 类新漏洞/Agent 上下文均有专项测试。
+> 决策理由见 `ADR-0013`。
+
+### P0（本轮评价发现的两处）
+
+| # | 缺陷 | 实测 | 修法 |
+|---|---|---|---|
+| P0-1 | 预算状态是实例单值，并发扫描互相重置 deadline/rounds | A 用满 10 轮后 B 开局，A 的第 11 轮被放行 | 按 scan_id 分桶；请求数仍按目标、并发槽仍全局，各自作用域对应计划书 |
+| P0-2 | 攻击未复现直接标 REJECTED | "没打中"被当成"漏洞不存在"，过度断言 | 改 INCONCLUSIVE（不签署）；只有人工否决才 REJECTED |
+
+### 能力增强
+
+- **站点发现**：新增 `webvuln/discovery/`（ScopeCrawler + NullDiscoverer），
+  解析链接查询串与表单字段，同域 + scope + 深度/页数上限，全走唯一出口。
+  发现结果写进证据链，编排层把端点交给检测引擎。
+- **载荷深化**：SQLi 增加联合/堆叠/时间型；XSS 增加事件属性/HTML 实体/
+  javascript: 变体；LFI 增加 URL 编码/双重编码/冗余点；配置泄露增加 7 条路径。
+  所有载荷在 `contracts/verdict.py` 单点定义。
+- **新增 8 类漏洞**：SSRF、命令注入、XXE、CORS、JWT、开放重定向、SSTI、
+  反序列化，各配 detector + attack function，走白名单与人工审批分级。
+- **Agent 强化**：规则 Agent 按证据信号标签选载荷变体（新增 `agent/select.py`）；
+  LLM prompt 携带原始 request/response 摘录，缓存键包含证据，降级路径透传上下文。
+- **误报防线**：新增 `is_merely_reflected()`——载荷原文被回显不算证据，
+  堵住新类型在 XSS 洞上的 5 个误报（与 v1.0.1 config_probe 同类问题）。
+
 ## v1.0.2（2026-12-08）：结论正确性与真值可信度
 
 > 基准：`Web--main-v1.0.1.zip`。

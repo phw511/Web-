@@ -33,5 +33,14 @@ class DetectorEngineContract(ABC):
     """
 
     @abstractmethod
-    def run(self, target: TargetRegistration, scan_id: str) -> list[FindingCandidate]:
-        """对单个已授权目标跑全部检测器，返回候选列表。"""
+    def run(
+        self,
+        target: TargetRegistration,
+        scan_id: str,
+        endpoints: list | None = None,
+    ) -> list[FindingCandidate]:
+        """对单个已授权目标跑全部检测器，返回候选列表。
+
+        `endpoints` 是发现层产出的 DiscoveredEndpoint 列表（v1.1.0）。
+        未提供时检测器应退化为"只用 target 的 base_params"，保持旧调用兼容。
+        """

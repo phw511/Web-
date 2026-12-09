@@ -10,7 +10,9 @@ from __future__ import annotations
 from urllib.parse import urljoin
 
 from webvuln.contracts.detector import BaseDetector
-from webvuln.contracts.verdict import config_signatures_for, content_verdict
+from webvuln.contracts.verdict import (
+    CONFIG_EXTRA_PATHS, config_signatures_for, content_verdict, path_signatures_for,
+)
 from webvuln.models.schemas import FindingCandidate, HttpSpec, VulnType, now_iso, uid
 
 # 探测的静态路径。真值表里对这些路径的负样本必须返回 404 或"200 但不含特征"，
@@ -31,7 +33,8 @@ class ConfigExposureDetector(BaseDetector):
 
     def detect(self, gateway, target, base, scan_id) -> list[FindingCandidate]:
         out: list[FindingCandidate] = []
-        for path in PROBE_PATHS:
+        # v1.1.0：v1 路径保持原顺序（真值集依赖），扩展路径追加在后。
+        for path in PROBE_PATHS + CONFIG_EXTRA_PATHS:
             spec = HttpSpec(url=urljoin(base.url.rstrip("/") + "/", path.lstrip("/")))
             try:
                 resp = gateway.send(spec)
@@ -40,7 +43,8 @@ class ConfigExposureDetector(BaseDetector):
             if resp.status_code != 200:
                 continue
 
-            markers = config_signatures_for(path)
+            markers = (config_signatures_for(path) if path in PROBE_PATHS
+                       else path_signatures_for(path))
             verdict = content_verdict(resp.body, markers, label=f"路径 {path} 响应")
             if not verdict.matched:
                 continue

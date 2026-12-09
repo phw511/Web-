@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from webvuln.agent.select import select_attack
 from webvuln.contracts.agent import AgentDecisionError, DecisionAgent
 from webvuln.contracts.attack import AttackRegistry
 from webvuln.models.schemas import AttackDecision, FindingCandidate, uid
@@ -12,9 +13,10 @@ from webvuln.models.schemas import AttackDecision, FindingCandidate, uid
 
 class RuleAgent(DecisionAgent):
     def decide(
-        self, candidate: FindingCandidate, registry: AttackRegistry
+        self, candidate: FindingCandidate, registry: AttackRegistry,
+        context=None,
     ) -> AttackDecision:
-        fn = registry.for_vuln(candidate.vuln_type)
+        fn = select_attack(candidate, registry, context)
         if fn is None:
             raise AgentDecisionError(
                 f"攻击函数库中无匹配 {candidate.vuln_type} 的函数，候选挂起待扩展"

@@ -35,12 +35,20 @@ class BudgetGuardContract(ABC):
         """开始一次扫描：重置计时与轮次，登记目标的攻击请求计数。"""
 
     @abstractmethod
-    def check_time(self, phase: str = "") -> None:
-        """检测/决策阶段超时即抛 BudgetExceeded(KIND_TIME)。"""
+    def check_time(self, phase: str = "", scan_id: str | None = None) -> None:
+        """检测/决策阶段超时即抛 BudgetExceeded(KIND_TIME)。
+
+        `scan_id` 必须传入才不会并发串台：两个扫描同时跑时，后开的那次
+        `start_scan` 不能重置前一次的截止时间。旧调用方不传时退化为
+        "最近一次扫描"，仅为兼容保留，新代码必须显式传。
+        """
 
     @abstractmethod
-    def check_round(self) -> None:
-        """下发一次 Agent 决策前调用；超出轮次上限抛 BudgetExceeded(KIND_ROUNDS)。"""
+    def check_round(self, scan_id: str | None = None) -> None:
+        """下发一次 Agent 决策前调用；超出轮次上限抛 BudgetExceeded(KIND_ROUNDS)。
+
+        `scan_id` 语义同 check_time：轮次计数按扫描隔离。
+        """
 
     @abstractmethod
     def charge_attack_request(self, target_url: str) -> None:
@@ -55,5 +63,8 @@ class BudgetGuardContract(ABC):
         """释放并发槽位（与 acquire_slot 成对，必须在 finally 中调用）。"""
 
     @abstractmethod
-    def snapshot(self) -> dict:
-        """当前预算快照，用于写入证据层（budget_exceeded 的 payload）。"""
+    def snapshot(self, scan_id: str | None = None) -> dict:
+        """预算快照，用于写入证据层（budget_exceeded 的 payload）。
+
+        传 scan_id 时返回该扫描自己的状态；不传返回全部扫描的聚合视图。
+        """

@@ -18,10 +18,9 @@ from __future__ import annotations
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     DIFF_THRESHOLD,
-    ERROR_KEYWORDS,
-    SQLI_ERROR_PAYLOAD,
     SQLI_FALSE_PAYLOAD,
     SQLI_TRUE_PAYLOAD,
+    SQLI_PAYLOAD_VARIANTS,
     DiffVerdict,
     differential_verdict,
     error_keyword_verdict,
@@ -74,27 +73,56 @@ class SQLiDetector(BaseDetector):
             return candidates
 
         for pname in params:
+            signals: list[str] = []
+            error_excerpt = ""
+            status = 200
             try:
-                error_body = self._probe(gateway, base, pname, SQLI_ERROR_PAYLOAD)
+                # v1.1.0：遍历载荷库，但仍是"每参数最多一个候选"。
+                # 错误型/布尔型沿用原判定（严格重放），联合/堆叠/时间型
+                # 只有在错误型与布尔型都未命中时才补充探测，避免重复候选。
+                error_body = self._probe(gateway, base, pname,
+                                         SQLI_PAYLOAD_VARIANTS[0][1])
+                error_verdict = error_keyword_verdict(error_body)
                 bool_verdict = self._boolean_signal(gateway, base, pname)
+
+                if error_verdict.matched:
+                    error_excerpt = error_body[:200].replace("\n", " ")
+                    signals.append(
+                        f"错误型信号：{error_verdict.reason}，摘录「{error_excerpt}」")
+                    status = 500
+                if bool_verdict.matched:
+                    signals.append(
+                        f"布尔型信号：{bool_verdict.reason}（基线 {len(baseline)} 字节）")
+
+                if not signals:
+                    # 补充载荷：判据 = 载荷响应与基线有长度差异 + 载荷自身
+                    # 重放逐字节一致。仍沿用 DIFF_THRESHOLD 与严格重放，
+                    # 不引入宽松阈值——用户明确选择保持严格重放口径。
+                    for tag, payload, desc in SQLI_PAYLOAD_VARIANTS[2:]:
+                        try:
+                            a = self._probe(gateway, base, pname, payload)
+                            a_replay = self._probe(gateway, base, pname, payload)
+                        except Exception:
+                            continue
+                        if a != a_replay:
+                            continue           # 页面自身不稳定，差异不可信
+                        if length_ratio(a, baseline) > DIFF_THRESHOLD:
+                            signals.append(
+                                f"{tag}型信号：{desc}，载荷响应 {len(a)} 字节"
+                                f"与基线 {len(baseline)} 字节差异超阈值且重放一致")
+                            break
             except Exception:  # 网络错误等：该参数跳过，不误报
                 continue
 
-            error_verdict = error_keyword_verdict(error_body)
-            if not (error_verdict.matched or bool_verdict.matched):
+            if not signals:
                 continue
-
-            signals = []
-            if error_verdict.matched:
-                excerpt = error_body[:200].replace("\n", " ")
-                signals.append(f"错误型信号：{error_verdict.reason}，摘录「{excerpt}」")
-            if bool_verdict.matched:
-                signals.append(f"布尔型信号：{bool_verdict.reason}（基线 {len(baseline)} 字节）")
 
             claim = f"参数「{pname}」探测异常：" + "；".join(signals)
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.SQLI, endpoint=base.url, parameter=pname,
                 claim=claim, detector=self.name, created_at=now_iso(),
+                response_excerpt=error_excerpt[:400] or signals[0][:400],
+                response_status=status,
             ))
         return candidates

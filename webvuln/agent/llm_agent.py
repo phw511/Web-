@@ -45,14 +45,17 @@ class LLMAgent(DecisionAgent):
     def __init__(self, llm: DecisionLLM):
         self.llm = llm
 
-    def decide(self, candidate: FindingCandidate, registry: AttackRegistry) -> AttackDecision:
+    def decide(
+        self, candidate: FindingCandidate, registry: AttackRegistry,
+        context=None,
+    ) -> AttackDecision:
         whitelist = [fn for fn in registry.all()
                      if fn.meta.vuln_type == candidate.vuln_type]
         if not whitelist:
             raise AgentDecisionError(
                 f"攻击函数库中无匹配 {candidate.vuln_type} 的函数，候选挂起待扩展"
             )
-        raw = self.llm.complete(self.build_prompt(candidate, whitelist))
+        raw = self.llm.complete(self.build_prompt(candidate, whitelist, context))
         data = self._parse(raw)
         name = str(data.get("function_name", "")).strip()
         allowed = {fn.meta.name for fn in whitelist}
@@ -71,18 +74,34 @@ class LLMAgent(DecisionAgent):
         )
 
     @staticmethod
-    def build_prompt(candidate: FindingCandidate, whitelist: list) -> str:
+    def build_prompt(candidate: FindingCandidate, whitelist: list,
+                     context=None) -> str:
         catalogue = "\n".join(
             f"- {fn.meta.name}（风险 {fn.meta.risk_level.value}，"
             f"可逆={fn.meta.reversible}，副作用：{fn.meta.side_effects}，"
-            f"预期信号：{fn.meta.expected_signal}）"
+            f"预期信号：{fn.meta.expected_signal}，"
+            f"信号标签：{','.join(fn.meta.signal_tags) or '通用'}）"
             for fn in whitelist
         )
+        # v1.1.0：把检测阶段的原始请求/响应摘录喂给模型。此前只有 claim
+        # （检测器自述），模型等于在复述检测器的结论，没有独立判断的信息。
+        ctx = context.to_dict() if context is not None else {}
+        evidence = (
+            f"请求 URL：{ctx.get('request_url', candidate.endpoint)}\n"
+            f"请求参数：{ctx.get('request_params', {})}\n"
+            f"响应状态：{ctx.get('response_status', '未知')}\n"
+            f"响应摘录：{ctx.get('response_excerpt', '')[:600]}\n"
+        ) if ctx else "（未提供原始响应，仅依据检测器自述）\n"
         return (
             "你是 Web 漏洞复核平台的决策 Agent，只做决策，不执行任何请求。\n"
+            "请依据下面的原始证据独立判断该用哪个验证函数，不要只复述检测器结论。\n"
             f"候选漏洞类型：{candidate.vuln_type.value}\n"
+            f"候选参数：{candidate.parameter}\n"
             f"检测器：{candidate.detector}\n"
             f"检测器自述证据（ClaimOnly）：{candidate.claim}\n"
+            "--- 原始证据 ---\n"
+            f"{evidence}"
+            "--- 证据结束 ---\n"
             "可选的模拟攻击函数（白名单，只能从中选一个）：\n"
             f"{catalogue}\n"
             '只输出 JSON：{"function_name": "...", "reason": "...", "expected_result": "..."}'
