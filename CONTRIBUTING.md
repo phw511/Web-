@@ -7,7 +7,7 @@
 | Python | 3.10+（实测 3.12/3.13 均可） |
 | 依赖 | `python -m pip install -r requirements.txt`（根部那份，Dockerfile 也用它） |
 | 虚拟环境 | 推荐 `.venv`（已在 `.gitignore`） |
-| 前端 | Node 20+，`npm install` |
+| 前端 | Node 20+，`npm ci`（按 `package-lock.json` 安装；升级依赖用 `npm update` 并提交新 lock） |
 | 无需 | 数据库服务、消息队列、外部模型 API |
 
 ## 2. 分支与提交

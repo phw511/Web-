@@ -67,6 +67,7 @@ class XSSDetector(BaseDetector):
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.XSS, endpoint=base.url, parameter=pname,
+                endpoint_params=dict(base.params),
                 claim=claim, detector=self.name, created_at=now_iso(),
                 response_excerpt=excerpt,
             ))

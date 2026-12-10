@@ -19,4 +19,8 @@ class Reporter(ABC):
 
     @abstractmethod
     def metrics_global(self) -> dict:
-        """全局指标：TP/FP/INCONCLUSIVE/PENDING + 按漏洞类型分布。"""
+        """全局指标：结论分布（已确认/疑似/证据不足/待定）+ 真值集指标。
+
+        TP/FP/FN/TN 只能来自真值集评测；没有评测时为 None（未度量），
+        不能用"已确认数"顶替 TP（见 D4）。
+        """

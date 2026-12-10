@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.verdict import (
-    CMDI_MARKERS, SSRF_MARKERS, XXE_MARKERS, content_verdict, is_merely_reflected, is_merely_reflected,
+    CMDI_MARKERS, SSRF_MARKERS, XXE_MARKERS, content_verdict,
 )
 from webvuln.models.schemas import (
     AttackFunctionMeta, AttackResult, FindingCandidate, HttpSpec, RiskLevel,
@@ -29,14 +29,17 @@ class _Probe(AttackFunction):
         param = candidate.parameter
         last = None
         verdict = None
+        used_payload = ""
         for payload in self.payloads:
             spec = base.model_copy(update={
                 "params": {**base.params, param: base.params.get(param, "") + payload}
             })
             last = gateway.send_attack(spec)
-            if is_merely_reflected(last.body, payload):
-                continue
-            verdict = content_verdict(last.body, self.markers, label="复验响应")
+            # 回显剔除由 content_verdict 统一处理：载荷原文/转义形态先移出
+            # 比较域，避免"载荷自带的 file:///etc/passwd"被算成服务端证据。
+            verdict = content_verdict(last.body, self.markers, label="复验响应",
+                                      echoed=(payload,))
+            used_payload = payload
             if verdict.matched:
                 break
         body = getattr(last, "body", "") if last else ""
@@ -44,7 +47,8 @@ class _Probe(AttackFunction):
             decision_id=decision_id,
             request=base,
             response_status=getattr(last, "status_code", 0),
-            response_excerpt=(f"[判定] {verdict.reason}\n" if verdict else "") + body[:360],
+            response_excerpt=(f"[判定] {verdict.reason}（载荷 {used_payload[:40]}）\n"
+                              if verdict else "") + body[:360],
             matched=bool(verdict and verdict.matched),
             executed_at=now_iso(),
         )

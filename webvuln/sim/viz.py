@@ -3,7 +3,8 @@
 - 可视化：生成单文件 HTML（内联 SVG 图表：按漏洞类型分布条形图 + 结论状态
   环形图 + 整齐明细表），不引用 CDN/JS，离线即可打开；
 - 文本导出：同一份数据同时产出 Markdown 与纯文本（.txt / .md）。
-指标口径沿用报告层：TP=CONFIRMED、FP=REJECTED、INCONCLUSIVE 单列。
+指标口径沿用报告层（v1.1.1 / D4）：TP/FP 只能由真值集评测得出，没有评测就
+显示「未度量」；平台自己的结论只报"已确认 / 疑似 / 证据不足 / 待定"。
 """
 from __future__ import annotations
 
@@ -14,10 +15,24 @@ NL = chr(10)
 # 统一配色（结论状态）
 STATE_COLORS = {
     "CONFIRMED": "#16a34a",
+    "SUSPECTED": "#d97706",
+    "INCONCLUSIVE": "#f59e0b",
     "REJECTED": "#dc2626",
-    "INCONCLUSIVE": "#d97706",
     "PENDING": "#64748b",
 }
+STATE_LABEL = {
+    "CONFIRMED": "已确认",
+    "SUSPECTED": "疑似",
+    "INCONCLUSIVE": "证据不足",
+    "REJECTED": "已排除",
+    "PENDING": "待定",
+}
+
+
+def _metric(m: dict, key: str) -> str:
+    """None 表示"未度量"，不能打印成 0，也不能打印成 None。"""
+    value = m.get(key)
+    return "未度量" if value is None else str(value)
 TYPE_COLORS = {
     "sqli": "#6366f1",
     "xss": "#0ea5e9",
@@ -148,7 +163,8 @@ def render_html(data: dict) -> str:
             f"<td>{html.escape(r['vuln_type'])}</td>"
             f"<td>{html.escape(r['parameter'])}</td>"
             f"<td>{html.escape(r['detector'])}</td>"
-            f"<td><span style='color:{color};font-weight:600'>{state}</span></td>"
+            f"<td><span style='color:{color};font-weight:600'>"
+            f"{STATE_LABEL.get(state, state)}</span></td>"
             f"<td>{html.escape(r['evidence_level'] or '-')}</td>"
             f"<td>{html.escape(r['signed_by'] or '-')}</td>"
             "</tr>"
@@ -159,10 +175,12 @@ def render_html(data: dict) -> str:
 
     metric_cards = ""
     for label, val, color in (
-        ("TP（确认）", m["TP"], "#16a34a"),
-        ("FP（误报）", m["FP"], "#dc2626"),
-        ("INCONCLUSIVE", m["INCONCLUSIVE"], "#d97706"),
-        ("PENDING", m["PENDING"], "#64748b"),
+        ("已确认", m.get("CONFIRMED", 0), "#16a34a"),
+        ("疑似", m.get("SUSPECTED", 0), "#d97706"),
+        ("证据不足", m.get("INCONCLUSIVE", 0), "#f59e0b"),
+        ("待定", m.get("PENDING", 0), "#64748b"),
+        ("TP（真值集）", _metric(m, "TP"), "#0ea5e9"),
+        ("FP（真值集）", _metric(m, "FP"), "#ec4899"),
     ):
         metric_cards += (
             f"<div style='flex:1;min-width:120px;background:#f8fafc;border:1px solid #e2e8f0;"
@@ -253,11 +271,11 @@ def render_text(data: dict) -> str:
         f"目标     : {turl}",
         f"状态     : {scan['status']}",
         f"开始时间 : {scan['started_at']}",
-        f"TP(确认) : {m['TP']}",
-        f"FP(误报) : {m['FP']}",
-        f"INCONCLUSIVE: {m['INCONCLUSIVE']}",
-        f"PENDING  : {m['PENDING']}",
-        f"说明     : 离线模拟（非真实接入）；FN 需靶场真值集后统计",
+        f"已确认   : {m.get('CONFIRMED', 0)}",
+        f"疑似     : {m.get('SUSPECTED', 0)}",
+        f"证据不足 : {m.get('INCONCLUSIVE', 0)}",
+        f"待定     : {m.get('PENDING', 0)}",
+        f"TP/FP    : {_metric(m, 'TP')} / {_metric(m, 'FP')}（仅真值集评测可得）",
         "-" * 60,
         "明细",
         "-" * 60,
@@ -285,8 +303,9 @@ def render_md(data: dict) -> str:
         "",
         f"- 目标: {turl}",
         f"- 状态: {scan['status']} 开始: {scan['started_at']}",
-        f"- 指标: TP={m['TP']} FP={m['FP']} INCONCLUSIVE={m['INCONCLUSIVE']} "
-        "(FN 需靶场真值集后统计)",
+        f"- 结论: 已确认={m.get('CONFIRMED', 0)} 疑似={m.get('SUSPECTED', 0)} "
+        f"证据不足={m.get('INCONCLUSIVE', 0)} 待定={m.get('PENDING', 0)}",
+        f"- 真值集口径: TP={_metric(m, 'TP')} FP={_metric(m, 'FP')}（未跑评测则为未度量）",
         "",
         "| 候选 | 类型 | 参数 | 结论 | 证据等级 | 签署 |",
         "|---|---|---|---|---|---|",

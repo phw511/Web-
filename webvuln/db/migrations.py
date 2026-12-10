@@ -4,10 +4,14 @@ v1：补 signature / cache_hit / scan_seq / encrypted 列与三张新表（v0.2.
 v2：补 `evidence_anchor` 表（v1.0.1）。哈希链本身无法发现"尾部被整段删除"——
     删掉最后 N 条后剩余部分依然是自洽的合法链。锚点把"链头 + 记录数"另存一处，
     使截断与回滚可被 `verify()` 发现。
+v3：补 `llm_config` 表（v1.1.0）。
+v4：候选表补 `endpoint_params`（v1.1.1）。发现层给出的参数快照必须落库，
+    否则攻击阶段只能退回"目标注册时的根地址"，子页面上的漏洞必然漏报（D1）。
+    同时目标表补 `auth_headers_a/b`，供 IDOR 双身份对照（D3）。
 """
 import sqlite3
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def cols(c, t):
@@ -57,4 +61,10 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT 
   updated_at TEXT,
   updated_by TEXT
 );""")
+    if v < 4:
+        # 旧行取默认值：空对象表示"该候选没有记录端点参数"，攻击阶段据此
+        # 退回目标注册参数（兼容 v1.1.0 及更早的候选）。
+        add(c, "candidates", "endpoint_params", "TEXT NOT NULL DEFAULT '{}'")
+        add(c, "targets", "auth_headers_a", "TEXT NOT NULL DEFAULT '{}'")
+        add(c, "targets", "auth_headers_b", "TEXT NOT NULL DEFAULT '{}'")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.verdict import (
-    CORS_MARKERS, JWT_MARKERS, REDIRECT_MARKERS, content_verdict, is_merely_reflected, is_merely_reflected,
+    CORS_MARKERS, JWT_MARKERS, content_verdict, is_merely_reflected,
 )
 from webvuln.detector.auth_config import (
     CORS_ORIGIN, JWT_NONE_TOKEN, REDIRECT_TARGET, _header_text,
@@ -93,11 +93,15 @@ class JWTAlgNoneProbe(AttackFunction):
         })
         resp = gateway.send_attack(spec)
         text = _header_text(resp)
+        verdict = content_verdict(text, JWT_MARKERS, label="复验 JWT",
+                                  echoed=(JWT_NONE_TOKEN,))
+        # 令牌只是被回显（含 HTML 转义形态）不等于被接受：`"role":"admin"`
+        # 本来就写在载荷里，不排除回显就等于拿载荷证明载荷（D2）。
         reflected = is_merely_reflected(text, JWT_NONE_TOKEN)
-        verdict = content_verdict(text, JWT_MARKERS, label="复验 JWT")
+        note = verdict.reason + ("；但令牌被原样回显，判为未被接受" if reflected else "")
         return AttackResult(
             decision_id=decision_id, request=spec,
             response_status=resp.status_code,
-            response_excerpt=f"[判定] {verdict.reason}\n" + text[:360],
-            matched=verdict.matched, executed_at=now_iso(),
+            response_excerpt=f"[判定] {note}\n" + text[:360],
+            matched=verdict.matched and not reflected, executed_at=now_iso(),
         )

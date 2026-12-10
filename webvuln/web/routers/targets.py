@@ -15,6 +15,11 @@ class TargetIn(BaseModel):
     base_params: dict[str, str] = {}
     justification: str = ""
     allow_private: bool = False
+    # v1.1.1（D3）：越权判断需要"用户 A 能否读到用户 B 的对象"。
+    # 两套凭证都以请求头形式提供（Cookie / Authorization 均可）。只填 A 时
+    # 越权结论最高为"疑似"，不会被确认为已复现。
+    auth_headers_a: dict[str, str] = {}
+    auth_headers_b: dict[str, str] = {}
 
 
 class ApproveIn(BaseModel):
@@ -23,7 +28,14 @@ class ApproveIn(BaseModel):
 
 
 def _target_dict(t):
-    return t.model_dump()
+    data = t.model_dump()
+    # 凭证只在注册/授权链路里使用，列表接口不回显具体值（只说明"配了几套"），
+    # 避免任何有读权限的人都拿到别人的会话凭证。
+    data["auth_a_configured"] = bool(t.auth_headers_a)
+    data["auth_b_configured"] = bool(t.auth_headers_b)
+    data.pop("auth_headers_a", None)
+    data.pop("auth_headers_b", None)
+    return data
 
 
 @router.get("")
@@ -41,6 +53,8 @@ def submit_target(body: TargetIn,
         reg = c.authorizer.submit_target(
             user["username"], body.url, body.scope_paths, body.base_params,
             body.justification, body.allow_private,
+            auth_headers_a=body.auth_headers_a,
+            auth_headers_b=body.auth_headers_b,
         )
     except AuthorizationError as e:
         raise HTTPException(400, str(e))

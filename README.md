@@ -1,14 +1,15 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **1.0.2**
+> 课程项目 · Python 3.10+ · 版本 **1.1.1**
 
-| 项 | 现状（2026-12-08 实测） |
+| 项 | 现状（2026-12-10 实测） |
 |---|---|
-| 自动化测试 | **164 passed / 27 个文件**（耗时 36.8s） |
-| 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100% |
+| 自动化测试 | **232 passed / 1 skipped，34 个文件** |
+| 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100%（IDOR 走双身份对照确认） |
 | 离线闭环演示 | `sim-demo` 跑通：candidates=2、auto_executed=2、status=finished |
 | 证据保护 | AES-256-GCM 信封加密（32/32 条密文）+ Ed25519 结论签名（5 条验签通过） |
+| 结论语义 | 已确认/疑似/证据不足/待定四分；TP/FP 仅由真值集评测给出（无评测即未度量） |
 | 回滚演练 | `scripts/rollback.py drill` 一条命令跑完：快照→篡改→恢复→校验全通过 |
 | AI Agent | 规则 Agent 为默认；LLM Agent 可插拔（离线 `ScriptedLLM`，**未接真实模型 API**） |
 
@@ -64,7 +65,7 @@ $env:WEBVULN_JWT_SECRET = -join ((48..57)+(97..102) | Get-Random -Count 64 | % {
 python -m webvuln.cli serve                    # http://localhost:8000
 
 # C. 前端（Vue3 + Vite，代理 /api → :8000）
-cd frontend && npm install && npm run dev      # http://localhost:5173
+cd frontend && npm ci && npm run dev          # http://localhost:5173（依赖按 package-lock.json 锁定）
 
 # D. 一体化 Docker
 docker compose up -d --build                   # 前端 http://localhost:8080
@@ -153,19 +154,19 @@ webvuln/
   models/         跨层 pydantic 模型
   application/    用例编排：ScanService（四段闭环）、EvaluationService（真值集）
   infrastructure/ 仓储（唯一写 SQL 的地方）、HTTP 传输适配器
-  detector/       5 个检测器（SQLi/XSS/LFI/IDOR/配置暴露）
+  detector/       13 类检测器（注入/文件/越权/配置/服务端/认证/模板）
   attacker/       白名单攻击函数库 + 执行器
   agent/          规则 Agent / LLM Agent / 决策缓存
   authz/          授权注册、双人审批、唯一网络出口
   evidence/       哈希链存储、AES-GCM 加密、Ed25519 签名、密钥生成
   report/         报告与指标（唯一口径）
-  lab/            离线靶场（源码级真值，不依赖 Docker）
+  lab/            离线靶场（源码级真值；双身份 + 子页面洞，不依赖 Docker）
   sim/            离线模拟演示（MockTransport）
   web/            FastAPI 路由
   bootstrap.py    组合根
   container.py    门面（属性名与 v0.2.0 兼容）
-frontend/   Vue3 界面（含 Stats 统计页：零依赖内联 SVG 图表）
-tests/      pytest（27 文件 164 用例）
+frontend/   Vue3 界面（含 Stats 统计页：零依赖内联 SVG 图表；package-lock.json 锁定依赖）
+tests/      pytest（34 文件 232 用例）
 scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py
 ```
 
@@ -175,9 +176,16 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py
    配 `WEBVULN_LLM_API_KEY` + `WEBVULN_AGENT_MODE=llm` 即可切真实模型（配错会显式报错，不静默降级）。
 2. **真值集是本项目内置的离线靶场**，不是 DVWA：`docker-compose` 里的 DVWA 配置保留但未验证
    （本机无 Docker）。靶场真值由 `lab/target.py` 源码给出，换 DVWA 需重新填 `eval/truth-set.md` 真值表。
-3. **检测器 5 类**（SQLi/XSS/LFI/IDOR/配置暴露），均为"验证存在性"的最小动作，不做利用。
-4. **前端未在本机构建验证**：本机未安装 node 依赖，`Stats.vue` 等改动未经 `npm run build` 编译；
-   Vue 语法按现有组件风格编写，风险点见 `docs/COMPLETION.md` 第 7 节。
+3. **检测器 13 类**（SQLi/XSS/LFI/IDOR/配置暴露 + SSRF/命令注入/XXE/CORS/JWT/开放重定向/SSTI/反序列化），
+   均为"验证存在性"的最小动作，不做利用。
+   **越权（IDOR）的"已确认"需要目标注册两套身份**：只有单身份时，凡是"换 id 内容就变"的端点
+   都只能给「疑似」——缺少"读到了别人的对象"这一步，不能写成"已复现"。
+4. **前端依赖已锁定，产物不入库**：`package-lock.json`（lockfileVersion 3，80 个依赖、
+   全部带 integrity 校验）随仓库提交，`npm ci` 可复现同一套版本（vue 3.5.47 / vite 5.4.21）；
+   `node_modules` 与 `dist` 在 `.gitignore` 中，不入库。
+   本轮实测：`npm ci` 装 33 个包、`node_modules` 40 MB，`vite build`（vite 5.4.21 / Node v22.23.4）
+   39 模块、601 ms，产出 JS 123.16 kB（gzip 48.01 kB）、CSS 4.05 kB、index.html 0.27 kB。
+   升级依赖时用 `npm update` 并一并提交新的 lock。
 5. **演示密钥**：`lab-eval --with-crypto` 会把生成的演示密钥写到输出目录（`demo-keys.json`），
    仅用于本地复现，禁止用于任何真实环境。
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
-    CMDI_MARKERS, SSRF_MARKERS, XXE_MARKERS, content_verdict, is_merely_reflected, is_merely_reflected,
+    CMDI_MARKERS, SSRF_MARKERS, XXE_MARKERS, content_verdict,
 )
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
@@ -46,17 +46,17 @@ class _SideEffectDetector(BaseDetector):
                     resp = gateway.send(spec)
                 except Exception:
                     continue
-                if is_merely_reflected(resp.body, payload):
-                    continue          # 载荷仅被回显，服务端并未解析它
-                if is_merely_reflected(resp.body, payload):
-                    continue          # 载荷仅被回显，服务端并未解析它
+                # 载荷原文/转义形态会先从响应中剔除：`file:///etc/passwd` 这类
+                # 特征词本身就在载荷里，不剔除等于拿载荷自证（D2）。
                 verdict = content_verdict(resp.body, self.markers,
-                                          label=f"{self.vuln_type.value} 探测响应")
+                                          label=f"{self.vuln_type.value} 探测响应",
+                                          echoed=(payload,))
                 if not verdict.matched:
                     continue
                 out.append(FindingCandidate(
                     id=uid("cand"), scan_id=scan_id, target_id=target.id,
                     vuln_type=self.vuln_type, endpoint=base.url, parameter=pname,
+                    endpoint_params=dict(base.params),
                     claim=f"参数「{pname}」注入「{payload[:60]}」后，{verdict.reason}",
                     detector=self.detector_name, created_at=now_iso(),
                     response_excerpt=resp.body[:400].replace("\n", " "),

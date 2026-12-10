@@ -1,6 +1,7 @@
-"""v1.1.0 Agent 强化回归：精细选择 + LLM 上下文。
+"""v1.1.0 Agent 强化回归：函数选择 + LLM 上下文。
 
-- 规则 Agent 必须按候选证据的信号标签选对应载荷变体，而不是永远取第一个；
+- 规则 Agent 的选择必须是确定的：同类型多个函数时取注册顺序第一个
+  （v1.1.1 删掉了"按 claim 信号词选变体"的死分支，见 D7）；
 - 白名单边界仍硬：任何情况下都不能选到类型不匹配的函数；
 - LLM prompt 必须包含检测阶段的原始请求/响应摘录，不再只是复述 claim。
 """
@@ -46,23 +47,24 @@ def _registry():
     return r
 
 
-def test_rule_agent_selects_by_signal():
+def test_rule_agent_selection_is_deterministic():
+    """选择只看类型，不看 claim 里的信号词——同类型多函数时取第一个。
+
+    v1.1.0 曾按"时间/布尔/错误"信号选不同函数，但真实注册表里每类只有 1 个
+    函数，那段逻辑从未执行。保留一个"永远走不到的智能选择"比没有它更糟：
+    读代码的人会以为载荷变体已经生效。
+    """
     reg = _registry()
-    cand = _candidate("错误型信号：数据库报错语法")
-    assert select_attack(cand, reg).meta.name == "sqli_error_probe"
-
-    cand2 = _candidate("布尔型信号：恒真恒假响应长度差异")
-    # 无"布尔"标签的函数 → 回落到第一个，行为确定
-    assert select_attack(cand2, reg).meta.name == "sqli_error_probe"
-
-    cand3 = _candidate("时间型信号：sleep 延迟")
-    assert select_attack(cand3, reg).meta.name == "sqli_time_probe"
+    for claim in ("错误型信号：数据库报错语法",
+                  "布尔型信号：恒真恒假响应长度差异",
+                  "时间型信号：sleep 延迟"):
+        assert select_attack(_candidate(claim), reg).meta.name == "sqli_error_probe"
 
 
 def test_rule_agent_decision_records_reason():
     reg = _registry()
     decision = RuleAgent().decide(_candidate("时间型 sleep"), reg)
-    assert decision.function_name == "sqli_time_probe"
+    assert decision.function_name == "sqli_error_probe"
     assert decision.decision_source == "rule"
     assert "证据" in decision.reason or "expected" in decision.reason.lower()
 

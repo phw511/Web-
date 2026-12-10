@@ -1,7 +1,8 @@
 """真值集评测用例：把"平台自己算出来的数"和"外部事实"对齐。
 
-为什么必须独立成一个模块：TP/FP 可以由平台结论算出，但 **FN（漏报）只能靠真值集**。
-没有外部真值就没有 FN，也不该硬编一个 0 —— 未度量就用 `None`（code-style 第 5 节）。
+为什么必须独立成一个模块：TP/FP/FN/TN **全都**要外部真值才能成立。
+"平台确认了几条"不等于 TP——那只是平台自己的结论数量，误报也会被算进去。
+没有外部真值就一个数字都不该给：未度量用 `None`（code-style 第 5 节）。
 
 匹配规则（保守、可解释）：
 - 漏洞类型必须一致；
@@ -12,7 +13,7 @@
 指标口径：
 - TP：真值表标记"存在"且平台给出 CONFIRMED 的条目数；
 - FP：平台 CONFIRMED 但匹配不到任何"存在"条目的结论数；
-- FN：真值表标记"存在"但平台未给出 CONFIRMED 的条目数（含 REJECTED/INCONCLUSIVE/未覆盖）；
+- FN：真值表标记"存在"但平台未给出 CONFIRMED 的条目数（含 SUSPECTED/REJECTED/INCONCLUSIVE/未覆盖）；
 - TN：真值表标记"不存在"且平台未报 CONFIRMED 的条目数。
 """
 from __future__ import annotations
@@ -105,6 +106,12 @@ class EvaluationService:
             "FP": fp,
             "FN": fn,
             "TN": tn,
+            # 结论分布一并给出：FP 是"确认了但真值里没有"，而"疑似/证据不足"
+            # 单列出来才能解释"为什么某条真值没算 TP"（D3/D4）。
+            "CONFIRMED": len(confirmed),
+            "SUSPECTED": sum(
+                1 for r in rows if r["state"] == CandidateState.SUSPECTED.value
+            ),
             "INCONCLUSIVE": sum(
                 1 for r in rows if r["state"] == CandidateState.INCONCLUSIVE.value
             ),

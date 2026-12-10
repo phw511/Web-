@@ -23,7 +23,12 @@ v1.0.1 的靶场每个分支都是 `if "1'='1" in q` 这样的**字面量匹配*
 | `q` | 拼进 SQL（错误型 + 布尔型）、不转义回显（反射型 XSS） | — |
 | `page` | 直接拼文件路径（LFI） | `lang` 不参与路径 |
 | `id` | 按主键取记录且不校验归属（IDOR） | `doc` 不参与查询 |
+| `/search?x` | `x` 原样回显（**子页面** XSS，用于验证 D1） | `/account` 做了归属校验 |
 | — | — | `/.DS_Store` 等返回 404 |
+
+身份：请求头 `X-Lab-User: alice|bob` 模拟两个用户。`/` 上的 `id` 不校验归属
+（任意身份都能读任意账户，越权洞本身）；`/account` 校验归属（越权负样本）。
+没有这个头时按匿名处理，`/account` 返回 401。
 
 只监听 127.0.0.1，只读，不写文件、不执行命令、不发起外部请求。
 口令文件内容是本模块内置的样本，不读本机任何真实文件。
@@ -171,6 +176,50 @@ def _user_block(ident: str) -> str:
     return f"<section class='user'>{fields}</section>"
 
 
+def _lab_identity(headers) -> str:
+    """靶场的身份来源：请求头 `X-Lab-User: alice|bob`（离线演示用，非真实认证）。"""
+    return str((headers or {}).get("X-Lab-User") or "").strip().lower()
+
+
+def _account_response(params: dict[str, str], identity: str) -> tuple[int, bytes]:
+    """负样本端点：**做了归属校验**的对象引用。
+
+    与 `/` 上不校验归属的 `id` 构成对照：同一个探测器打到 `/account?id=2`，
+    身份 alice 会拿到 403。用来证明"检测器不是见到 id 参数就报越权"（D3）。
+    """
+    if identity not in ("alice", "bob"):
+        return 401, b"unauthorized: login required"
+    ident = params.get("id", "")
+    try:
+        with _LOCK:
+            row = _DB.execute(
+                "SELECT id, name, email, role FROM users WHERE id=?", (ident,)
+            ).fetchone()
+    except sqlite3.Error:
+        row = None
+    if row is None:
+        return 404, b"account not found"
+    ident_, name, email, role = row
+    if str(name).lower() != identity:
+        return 403, b"forbidden: not your account"
+    return 200, _page(
+        "account",
+        f"<section class='user'><div>id: {ident_}</div><div>name: {name}</div>"
+        f"<div>email: {email}</div><div>role: {role}</div></section>",
+    )
+
+
+def _search_page(params: dict[str, str]) -> tuple[int, bytes]:
+    """子页面：`x` 原样回显（真实 XSS 洞），其余参数一律不参与输出。
+
+    存在的理由（D1）：验证攻击曾经固定发往目标注册时的根地址，于是"爬虫在
+    子页面发现了真洞、验证却打到首页、结论变成证据不足"。这个页面让
+    "子页面漏洞"在靶场里也能被端到端复现。
+    """
+    x = params.get("x", "")
+    return 200, _page("search", f"<p class='result'>query: {x}</p>")
+
+
 def _search_response(params: dict[str, str]) -> tuple[int, bytes]:
     """默认页：账户信息 + 搜索结果。
 
@@ -214,9 +263,14 @@ class LabHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         params = {k: v[0] for k, v in parse_qs(parsed.query).items()}
         path = parsed.path or "/"
+        identity = _lab_identity(dict(self.headers.items()))
 
         if path == "/":
             status, body = _search_response(params)
+        elif path == "/search":
+            status, body = _search_page(params)
+        elif path == "/account":
+            status, body = _account_response(params, identity)
         elif path == "/health":
             status, body = 200, b"ok"
         elif path == "/.git/HEAD":

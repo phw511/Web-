@@ -26,6 +26,12 @@ LAB_SUBMITTER = "lab-submitter"
 LAB_APPROVER = "lab-approver"
 LAB_SIGNER = "lab-signer"
 
+# v1.1.1（D3）：越权判定需要两个身份。靶场用请求头模拟 alice / bob。
+# 只配一个身份时，IDOR 最高只能判"疑似"——那是诚实的结果，但靶场评测要
+# 验证"双身份能确认"，所以这里显式注册两套凭证。
+LAB_IDENTITY_A = {"X-Lab-User": "alice"}
+LAB_IDENTITY_B = {"X-Lab-User": "bob"}
+
 
 def run_lab_evaluation(out_dir: str, db_path: str | None = None,
                        with_crypto: bool = False) -> dict:
@@ -45,6 +51,8 @@ def run_lab_evaluation(out_dir: str, db_path: str | None = None,
         registration = container.authorizer.submit_target(
             LAB_SUBMITTER, lab.url, ["/"], dict(BASE_PARAMS),
             "离线靶场评测：真值由 lab/target.py 源码给出", allow_private=True,
+            auth_headers_a=dict(LAB_IDENTITY_A),
+            auth_headers_b=dict(LAB_IDENTITY_B),
         )
         container.authorizer.approve_target(
             LAB_APPROVER, registration.id, "离线靶场，允许回环地址", allow_private=True,

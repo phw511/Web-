@@ -1,22 +1,31 @@
 """idor_read_probe：对象引用越权验证型攻击函数（低危，Agent 可自动放行）。
 
-判定与检测器共用 `contracts/verdict.py`：原对象与相邻对象各请求两次，
-差异必须超过阈值**且**两次重放逐字节一致。v1.0.1 之前这里是独立的 15%
-阈值、不复验、也不排除"被 WAF 拦下但返回 200 拦截页"的情形。
+## v1.1.1（D3）的判据
 
-v1.0.2 同时修了代码格式：原实现整段压在一行里，无法评审也无法定位问题。
+v1.0.2 的判据是"换一个对象 id 后响应内容不同且可复现"——这与检测器共用同一个
+差异判定函数，等于**用自己的猜测确认自己的猜测**：单身份下任何带 id 的公开目录
+（商品页、文档页）都会被"确认"为越权。
+
+现在必须走完两步：
+
+1. **对象性**：同一身份（A）读原对象与相邻对象，响应差异显著且可复现。
+   相同则说明参数不影响内容，直接不命中。
+2. **越权性**：身份 B 读**同一个**相邻对象。
+   - B 返回 200 且内容与 A 读到的**逐字节相同** → 服务端没有按归属做访问控制 → 命中；
+   - B 被拒（403/401/拒绝措辞）→ 访问控制生效 → 不命中；
+   - B 读到的内容不同 → 按身份渲染，属正常行为 → 不命中；
+   - **目标没有配置身份 B** → 只能给 SUSPECTED（疑似）：证据指向越权，但缺
+     "读到了别人的对象"这一步，不能写成"已复现"。
 """
 from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.verdict import differential_verdict
+from webvuln.detector.idor import DENIED_MARKERS, object_alternative
 from webvuln.models.schemas import (
     AttackFunctionMeta, AttackResult, FindingCandidate, HttpSpec, RiskLevel,
     VulnType, now_iso,
 )
-
-# 拦截页常见措辞：命中说明"访问被拒绝"，而不是"对象可越权读取"
-DENIED_MARKERS = ("access denied", "forbidden", "unauthorized", "not allowed", "权限不足")
 
 
 @register_attack
@@ -26,24 +35,36 @@ class IDORReadProbe(AttackFunction):
         vuln_type=VulnType.IDOR,
         risk_level=RiskLevel.LOW,
         reversible=True,
-        side_effects="4 次只读 GET 请求（原对象/相邻对象各两次，用于复验）",
-        expected_signal="相邻对象响应可访问，差异超过阈值且重放一致，且响应不含拒绝措辞",
+        side_effects=(
+            "5–7 次只读 GET（原对象/相邻对象各两次用于复验，配置了第二身份时"
+            "再以身份 B 读取一次）"
+        ),
+        expected_signal=(
+            "相邻对象响应与自身对象显著不同且可复现；身份 B 读到同一对象"
+            "且内容逐字节一致（无第二身份时最高判疑似）"
+        ),
+        signal_tags=("idor", "越权", "对象引用"),
     )
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
         current = base.params.get(candidate.parameter, "")
-        neighbour = str(int(current) + 1) if current.isdigit() else (
-            "1" if current != "1" else "2"
-        )
-        spec = base.model_copy(update={
+        neighbour = object_alternative(current)
+        if neighbour is None:
+            return AttackResult(
+                decision_id=decision_id, request=base, response_status=0,
+                response_excerpt="[判定] 参数取值无法推断相邻对象，未发起请求",
+                matched=False, suspected=False, executed_at=now_iso(),
+            )
+
+        spec_other = base.model_copy(update={
             "params": {**base.params, candidate.parameter: neighbour}
         })
 
         original = gateway.send_attack(base)
-        other = gateway.send_attack(spec)
+        other = gateway.send_attack(spec_other)
         replay_original = gateway.send_attack(base)
-        replay_other = gateway.send_attack(spec)
+        replay_other = gateway.send_attack(spec_other)
 
         verdict = differential_verdict(
             original.body, other.body,
@@ -54,24 +75,65 @@ class IDORReadProbe(AttackFunction):
         denied = any(
             marker in (original.body + other.body).lower() for marker in DENIED_MARKERS
         )
-        matched = (
-            verdict.matched
-            and original.status_code == 200
-            and other.status_code == 200
-            and not denied
-        )
+        object_like = (verdict.matched
+                       and original.status_code == 200
+                       and other.status_code == 200
+                       and not denied)
 
-        note = verdict.reason
+        matched = False
+        suspected = False
+        cross_note = ""
+        if object_like:
+            matched, suspected, cross_note = self._cross_identity(
+                gateway, spec_other, other)
+
+        notes = [verdict.reason]
         if denied:
-            note += "；但响应含访问拒绝措辞，判为不可越权"
-        if not matched and verdict.matched:
-            note += "；状态码非 200，判为未命中"
+            notes.append("响应含访问拒绝措辞，判为不可越权")
+        if not matched and verdict.matched and not object_like:
+            notes.append("状态码非 200，判为未命中")
+        if cross_note:
+            notes.append(cross_note)
+        if suspected:
+            notes.append("缺少第二身份，仅判疑似（SUSPECTED），不计入已确认")
 
         return AttackResult(
             decision_id=decision_id,
-            request=spec,
+            request=spec_other,
             response_status=other.status_code,
-            response_excerpt=(f"[判定] {note}\n" + other.body[:340]),
+            response_excerpt="[判定] " + "；".join(notes) + "\n" + other.body[:340],
             matched=matched,
+            suspected=suspected and not matched,
             executed_at=now_iso(),
         )
+
+    @staticmethod
+    def _cross_identity(gateway, spec_other: HttpSpec, other) -> tuple[bool, bool, str]:
+        """身份 B 读同一对象。返回 (确认, 疑似, 说明)。"""
+        configured = getattr(gateway, "identity_configured", None)
+        if not callable(configured):
+            return False, True, "出口不提供身份查询，按未配置第二身份处理"
+        if not configured(spec_other.url, "b"):
+            return False, True, "目标未配置第二身份，双身份对照未执行"
+
+        send_b = getattr(gateway, "send_attack_as_b", None)
+        if not callable(send_b):
+            return False, True, "出口不支持第二身份，双身份对照未执行"
+        try:
+            resp_b = send_b(spec_other)
+            replay_b = send_b(spec_other)
+        except Exception as exc:
+            return False, True, f"身份 B 请求失败（{type(exc).__name__}），对照未完成"
+
+        if resp_b.status_code in (401, 403):
+            return False, False, f"身份 B 返回 {resp_b.status_code}，访问控制生效"
+        if resp_b.status_code != 200:
+            return False, False, f"身份 B 返回 {resp_b.status_code}，访问控制生效"
+        body = getattr(resp_b, "body", "") or ""
+        if any(marker in body.lower() for marker in DENIED_MARKERS):
+            return False, False, "身份 B 的响应含拒绝措辞，访问控制生效"
+        if body != getattr(replay_b, "body", None):
+            return False, True, "身份 B 的响应不稳定，对照不可信"
+        if body != other.body:
+            return False, False, "身份 B 读到的内容与原身份不同，判为按身份渲染"
+        return True, False, "身份 B 也读到了同一对象且内容逐字节一致，越权成立"

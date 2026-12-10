@@ -27,6 +27,8 @@
 """
 from __future__ import annotations
 
+import html
+import re
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -135,14 +137,53 @@ def differential_verdict(
     )
 
 
+def _normalized(text: str) -> str:
+    """HTML 反转义 + 空白折叠。
+
+    为什么必须反转义：站点对输入做 HTML 转义后，原始载荷不再逐字出现，
+    `payload in body` 会失效；但**特征词**（`file:///etc/passwd`、`admin`、
+    `7*7`）仍留在转义后的回显里，于是"转义回显"被误判成"服务端解析了载荷"。
+    把两侧都落到同一比较域后，转义形态与原文形态等价，回显才判得准。
+
+    多轮反转义是为了覆盖 `&amp;lt;` 这类双重转义；空白折叠覆盖服务端在
+    回显中插入换行/缩进的形态。
+    """
+    out = text or ""
+    for _ in range(3):
+        nxt = html.unescape(out)
+        if nxt == out:
+            break
+        out = nxt
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def residual_text(body: str, echoed: Sequence[str] = ()) -> str:
+    """把响应中"仅回显的载荷"剔除后的剩余文本。
+
+    特征词判定必须在这个剩余文本上做：`7*7`、`file:///etc/passwd` 这类词
+    本身就包含在载荷里，不剔除就等于"拿载荷证明载荷"。
+    """
+    text = _normalized(body)
+    for payload in echoed:
+        normalized = _normalized(payload)
+        if normalized:
+            text = text.replace(normalized, "")
+    return text
+
+
 def content_verdict(
     body: str,
     markers: Sequence[str],
     *,
     label: str = "响应",
+    echoed: Sequence[str] = (),
 ) -> DiffVerdict:
-    """判定响应体是否包含指定特征短语（大小写不敏感）。"""
-    lowered = body.lower()
+    """判定响应体是否包含指定特征短语（大小写不敏感）。
+
+    `echoed` 传入本次探测的载荷：其原文/转义形态会先从响应中剔除，
+    避免"载荷自带的特征词"被算成服务端证据。
+    """
+    lowered = residual_text(body, echoed).lower()
     for marker in markers:
         if marker.lower() in lowered:
             return DiffVerdict(True, f"{label}命中特征「{marker}」")
@@ -152,6 +193,63 @@ def content_verdict(
 def error_keyword_verdict(body: str) -> DiffVerdict:
     """数据库报错特征判定：只有报错语句本身算证据。"""
     return content_verdict(body, ERROR_KEYWORDS, label="错误型响应")
+
+
+def evaluated_verdict(
+    body: str,
+    payload: str,
+    markers: Sequence[str],
+    *,
+    require_context: str | None = None,
+    label: str = "响应",
+) -> DiffVerdict:
+    """判定"服务端是否真的解析了载荷"（模板/反序列化/服务端副作用类共用）。
+
+    三步，缺一不可：
+    1. **剔除回显**：载荷原文及其 HTML 转义形态先移出比较域。回显型站点
+       会把载荷原样打印（还常做转义），不剔除就是拿载荷证明载荷；
+    2. **特征命中**：剩余文本里出现"只有真求值才会产生"的短语（如 `wvxss7k49`）；
+    3. **上下文仍在**：服务端自己输出的部分里仍能见到标记前缀，说明那是求值
+       结果而不是页面别处的巧合。
+
+    第 3 步是可选的，只对"标记 + 求值结果"型载荷（SSTI/DESER）有意义。
+    """
+    residue = residual_text(body, (payload,))
+    if require_context and require_context not in residue:
+        return DiffVerdict(False, "回显已剔除，剩余文本中未见求值上下文（判定为仅回显）")
+    return content_verdict(body, markers, label=label, echoed=(payload,))
+
+
+def timing_verdict(
+    baseline_ms: int,
+    probe_ms: int,
+    replay_ms: int,
+    *,
+    min_delay_ms: int = 800,
+    multiple: int = 3,
+) -> DiffVerdict:
+    """时间型注入判定：只看耗时，不看响应长度。
+
+    D5 的第二个来源是"回显的载荷自己让响应变长"——把它和基线的长度差当
+    注入证据。时间型载荷的语义就是"让数据库多算一会儿"，所以判据只能是
+    耗时：探测与重放都要显著超过基线，否则视为没有延迟。
+
+    要求重放同样慢（而不是只慢一次），是为了排除偶发的网络抖动/冷启动。
+    """
+    baseline_ms = max(int(baseline_ms or 0), 1)
+    threshold = max(int(min_delay_ms), baseline_ms * int(multiple))
+    slow = min(int(probe_ms or 0), int(replay_ms or 0))
+    if slow >= threshold:
+        return DiffVerdict(
+            True,
+            f"响应耗时 {probe_ms}/{replay_ms}ms，均超过阈值 {threshold}ms"
+            f"（基线 {baseline_ms}ms），且两次一致",
+        )
+    return DiffVerdict(
+        False,
+        f"响应耗时 {probe_ms}/{replay_ms}ms 未达阈值 {threshold}ms"
+        f"（基线 {baseline_ms}ms），不构成时间型证据",
+    )
 
 
 def config_signatures_for(path: str) -> tuple[str, ...]:
@@ -208,14 +306,23 @@ CONFIG_EXTRA_PATHS: tuple[str, ...] = (
 )
 
 # 新增类型的判定特征（服务端/认证/模板/反序列化）。
-SSRF_MARKERS = ("root:x:0:0:", "169.254.169.254", "instance-id", "aws_access_key")
-CMDI_MARKERS = ("uid=", "gid=", "groups=", "root:x:0:0:")
-XXE_MARKERS = ("root:x:0:0:", "<!ENTITY", "file:///etc/passwd")
+# 特征词必须是"只有真被处理后才会出现"的短语：
+# - 不再用 `groups=`（任何用户管理页/文档都有），也不用裸 `admin`（导航栏常见）；
+# - 不再用载荷自身的表达式 `7*7`（回显里必然出现），也不用载荷里的文件路径。
+SSRF_MARKERS = ("root:x:0:0:", "instance-id", "aws_access_key")
+CMDI_MARKERS = ("uid=", "gid=", "root:x:0:0:")
+XXE_MARKERS = ("root:x:0:0:",)
 CORS_MARKERS = ("access-control-allow-origin",)
-JWT_MARKERS = ("admin", "administrator", "\"role\":\"admin\"")
+JWT_MARKERS = ('"role":"admin"', '"role": "admin"', '"role":"administrator"')
 REDIRECT_MARKERS = ("location:",)
-SSTI_MARKERS = ("49", "7*7", "wvxss7k")
-DESER_MARKERS = ("admin", "administrator", "rce", "wvxss7k")
+# SSTI 的特征是"求值结果与标记连在一起"：`wvxss7k{{7*7}}` 被 Jinja 渲染后得到
+# `wvxss7k49`。只写 `49` 会把价格 49.00、编号 49 都算成命中（v1.1.0 的 D2）。
+# 空格形态一并接受：模板里 `{{ q }}` 与相邻文本之间可能插入空白。
+SSTI_EVALUATED = "wvxss7k49"
+SSTI_MARKERS = (SSTI_EVALUATED, "wvxss7k 49")
+# 反序列化的取值必须排除 `rce` 这类子串——`resource`/`source`/`force` 里都有，
+# 正常页面遍地都是，把它当特征就是在制造误报。
+DESER_MARKERS = ("administrator", "admin session", "admin_role")
 
 
 def path_signatures_for(url: str) -> tuple[str, ...]:
@@ -230,18 +337,26 @@ def path_signatures_for(url: str) -> tuple[str, ...]:
     return CONFIG_DEFAULT_SIGNATURES
 
 
-def is_merely_reflected(body: str, payload: str, *, min_len: int = 8) -> bool:
-    """判断"证据标记是否只是被原样回显"（v1.1.0 误报根因）。
+def is_merely_reflected(body: str, payload: str, *, min_len: int = 4) -> bool:
+    """判断"载荷是否只是被回显"（v1.1.0 误报根因，v1.1.1 修转义绕过）。
 
     服务端类/模板类探测的载荷里自带 `169.254.169.254`、`7*7`、
-    `wvxss7k` 等标记。如果页面只是把 q 参数原样输出（靶场的 XSS 洞），
-    这些标记会原样出现在响应里，content_verdict 就会误判为"服务端真的
-    解析了它"。这是 v1.0.1 `config_probe` 把 `=` 当特征的同类错误。
+    `wvxss7k` 等标记。如果页面只是把参数输出，这些标记会原样出现在响应里，
+    content_verdict 就会误判为"服务端真的解析了它"。
 
-    判据：载荷足够长且原样出现在响应中 → 视为仅回显，不构成证据。
-    真正被解析时响应里应出现**求值结果**（49）或服务端内容，而不是
-    载荷原文。页面同时对载荷做了转义时本函数返回 False，交给后续判定。
+    v1.1.0 只比较原文，站点做 HTML 转义后原文不再出现，判据失效——于是
+    XXE/JWT 在安全站点上被"确认"。现在两侧都先反转义并折叠空白：
+    转义与未转义的回显被同等识别。对超长载荷再退化为"按片段比较"，
+    覆盖服务端在回显中插入标签/换行的形态。
+
+    判据：载荷（或它的全部长片段）出现在响应中 → 视为仅回显，不构成证据。
+    真正被解析时响应里应出现**求值结果**或服务端内容，而不是载荷原文。
     """
     if not payload or len(payload) < min_len:
         return False
-    return payload in (body or "")
+    body_n = _normalized(body)
+    payload_n = _normalized(payload)
+    if payload_n and payload_n in body_n:
+        return True
+    fragments = [part for part in payload_n.split(" ") if len(part) >= 8]
+    return len(fragments) >= 2 and all(part in body_n for part in fragments)

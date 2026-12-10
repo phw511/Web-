@@ -49,7 +49,10 @@ def test_scan_report_sign_flow(container, approved_target):
     assert s.status_code == 200
 
     md = client.get(f"/api/reports/{scan_id}?format=md", headers=sub)
-    assert "TP=1" in md.text
+    # D4：没有真值集评测时 TP/FP 一律"未度量"，只给结论分布。
+    # 断言"已确认=1"而不是"TP=1"——后者是把平台自己的结论当成检出率。
+    assert "已确认=1" in md.text
+    assert "TP=未度量" in md.text
 
     stats = client.get("/api/stats", headers=sub).json()
-    assert stats["TP"] == 1 and stats["FN"] is None
+    assert stats["CONFIRMED"] == 1 and stats["TP"] is None and stats["FP"] is None

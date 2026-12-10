@@ -103,7 +103,10 @@ class ScanService:
                 self.scans.add_candidate(cand)
                 context = DecisionContext(
                     request_url=cand.endpoint,
-                    request_params={cand.parameter: ""},
+                    # 决策上下文要看到"候选实际带的整组参数"，否则 Agent 只能
+                    # 看到目标根地址的一个空参数，判断依据与真实请求不一致。
+                    request_params=dict(cand.endpoint_params)
+                    or {cand.parameter: ""},
                     response_excerpt=cand.response_excerpt or "",
                     response_status=cand.response_status,
                     claim=cand.claim,
@@ -191,8 +194,11 @@ class ScanService:
             raise ValueError("结论不存在")
         if row["state"] not in (CandidateState.CONFIRMED.value,
                                 CandidateState.REJECTED.value):
+            # SUSPECTED（疑似）同样不可签署：签署意味着"复核后确认真实存在"，
+            # 而疑似的定义就是"证据不足以下这个判断"（D3）。
             raise AuthorizationError(
-                "仅 CONFIRMED/REJECTED 结论可签署（INCONCLUSIVE 不签署，计划书 5.3）"
+                "仅 CONFIRMED/REJECTED 结论可签署"
+                "（SUSPECTED/INCONCLUSIVE 不签署，计划书 5.3）"
             )
         signed_at = now_iso()
         signature = key_id = payload_hash = ""
@@ -269,7 +275,7 @@ class ScanService:
     def _execute_and_conclude(self, scan_id: str, target: TargetRegistration,
                               cand, decision: AttackDecision) -> Conclusion:
         candidate = _as_candidate(cand)
-        base = HttpSpec(url=target.url, params=dict(target.base_params))
+        base = _attack_base(target, candidate)
         result = self.executor.execute(decision, candidate, base, scan_id)
         self.scans.add_attack_run(decision.id, result)
         matched = result.matched
@@ -277,10 +283,18 @@ class ScanService:
         # 载荷不适配、页面动态、WAF 干预都会让 matched=False，这些都不是否证
         # 证据，只能标 INCONCLUSIVE（证据不足，按计划书 5.3 不签署）。
         # 原实现直接标 REJECTED，把"没打中"当成"已排除"，是过度断言。
+        #
+        # v1.1.1（D3）：证据指向漏洞但缺关键一步（如单身份下的对象引用差异）
+        # 时落 SUSPECTED。它与 INCONCLUSIVE 的区别是"差什么"：前者差的是
+        # 一个身份，后者差的是可复现的观测。
+        if matched:
+            state, level = CandidateState.CONFIRMED, EvidenceLevel.REPRODUCED
+        elif result.suspected:
+            state, level = CandidateState.SUSPECTED, EvidenceLevel.OBSERVED
+        else:
+            state, level = CandidateState.INCONCLUSIVE, EvidenceLevel.OBSERVED
         return self._conclude(
-            candidate,
-            CandidateState.CONFIRMED if matched else CandidateState.INCONCLUSIVE,
-            EvidenceLevel.REPRODUCED if matched else EvidenceLevel.OBSERVED,
+            candidate, state, level,
             decided_by="agent:" + decision.decision_source,
         )
 
@@ -307,7 +321,25 @@ class ScanService:
 
 
 CANDIDATE_FIELDS = ("id", "scan_id", "target_id", "vuln_type", "endpoint",
-                    "parameter", "claim", "detector", "created_at")
+                    "parameter", "claim", "detector", "created_at",
+                    "endpoint_params")
+
+
+def _attack_base(target: TargetRegistration, candidate: FindingCandidate) -> HttpSpec:
+    """攻击请求的地址与参数：**用候选自己的端点和参数**（D1）。
+
+    v1.1.0 之前这里固定写 `HttpSpec(url=target.url, params=target.base_params)`，
+    于是爬虫在 `/search?x=` 上发现的真实 XSS 会被打到站点首页验证，结论必然
+    是"证据不足"。内置靶场的 5 个洞都在根路径上，所以测试与靶场评测都发现
+    不了这个问题——这正是"子页面漏洞必然漏报"的根因。
+
+    兼容：旧候选没有记录端点参数（空 dict）时，退回目标注册时的参数，与
+    v1.1.0 行为一致；候选端点为空时退回目标根地址。
+    """
+    params = dict(candidate.endpoint_params) if candidate.endpoint_params \
+        else dict(target.base_params)
+    url = candidate.endpoint or target.url
+    return HttpSpec(url=url, params=params)
 
 
 def _as_candidate(cand) -> FindingCandidate:

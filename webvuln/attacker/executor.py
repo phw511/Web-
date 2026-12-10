@@ -14,7 +14,7 @@ from webvuln.contracts.budget import BudgetGuardContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.authz.egress import EgressGateway
 from webvuln.models.schemas import (
-    AttackDecision, AttackResult, FindingCandidate, HttpSpec,
+    AttackDecision, AttackResult, FindingCandidate, HttpSpec, masked_result_payload,
 )
 
 
@@ -46,5 +46,6 @@ class AttackExecutor(AttackExecutorContract):
         finally:
             if self.budget is not None:
                 self.budget.release_slot()
-        self.evidence.append(scan_id, "attack_response", result.model_dump())
+        # 证据里的请求头先去敏：身份凭证可以用于发包，但不能进证据链
+        self.evidence.append(scan_id, "attack_response", masked_result_payload(result))
         return result

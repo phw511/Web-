@@ -52,6 +52,7 @@ class LFIDetector(BaseDetector):
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.LFI, endpoint=base.url, parameter=pname,
+                endpoint_params=dict(base.params),
                 claim=f"参数「{pname}」路径穿越探测命中（{hit_payload[0]}型）："
                       f"注入「{hit_payload[1]}」后响应出现系统文件特征「{hit}」，"
                       f"摘录「{excerpt}」",

@@ -1,9 +1,15 @@
 """报告层实现：只读仓储汇总数据，输出 JSON / Markdown / HTML。
 
-指标口径（全项目唯一一份，`/api/stats` 与报告都从这里取）：
-- TP / FP / INCONCLUSIVE / PENDING 由平台自身结论算出，任何时刻都有值；
-- FN / TN / PRECISION / RECALL 必须依赖真值集：有评测运行就填真实数字，
-  没有就保持 `None` —— `None` 表示"未度量"，`0` 表示"度量过且为零"，两者不能混。
+指標口径（全项目唯一一份，`/api/stats` 与报告都从这里取）：
+
+- **结论分布**（任何时刻都有值）：`CONFIRMED`（已确认）/ `SUSPECTED`（疑似）/
+  `INCONCLUSIVE`（证据不足）/ `PENDING`（待定）/ `REJECTED`（已排除）。
+- **TP / FP / FN / TN / PRECISION / RECALL** 只能由**真值集评测**得出：
+  有评测运行就填真实数字，没有一律 `None`。
+
+为什么不再用"TP=已确认、FP=已排除"（D4）：全项目没有任何代码会把结论置为
+"已排除"（验证未复现一律记"证据不足"），所以这样算出来的 FP 恒为 0、TP 恒
+等于"我们自己说已确认的数量"——这是自证，不是度量。误报会被直接显示成 TP。
 
 v1.0.0：SQL 全部移入 `infrastructure/repositories`，本层不再拼 SQL。
 """
@@ -15,9 +21,40 @@ import json
 from webvuln.contracts.report import Reporter
 from webvuln.db.database import Database
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
+from webvuln.models.schemas import severity_of
 
 NL = "\n"
 UNMEASURED = "未度量（需真值集）"
+
+# 评测才有的指标：没有评测运行时必须全部为 None（`0` 与 `未度量` 不能混）
+MEASURED_METRICS = ("TP", "FP", "FN", "TN", "PRECISION", "RECALL")
+
+
+def _distribution(counts: dict[str, int], pending: int) -> dict:
+    """结论分布。旧库可能没有 REJECTED 行，取 0 而不是缺键。"""
+    return {
+        "CONFIRMED": counts.get("CONFIRMED", 0),
+        "SUSPECTED": counts.get("SUSPECTED", 0),
+        "INCONCLUSIVE": counts.get("INCONCLUSIVE", 0),
+        "REJECTED": counts.get("REJECTED", 0),
+        "PENDING": max(int(pending), 0),
+    }
+
+
+def _unmeasured() -> dict:
+    return {key: None for key in MEASURED_METRICS}
+
+
+def severity_distribution(findings: list[dict]) -> dict[str, int]:
+    """按严重度统计候选数（D6 的环形图数据源）。
+
+    严重度由漏洞类型决定（`schemas.severity_of`），与结论状态解耦：一个
+    "证据不足"的 SQLi 仍然是有可能很严重的洞，不能因为没验成就当低危。
+    """
+    dist = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    for row in findings:
+        dist[severity_of(row.get("vuln_type")).value] += 1
+    return dist
 
 
 class ReporterService(Reporter):
@@ -34,27 +71,27 @@ class ReporterService(Reporter):
             raise ValueError(f"扫描不存在: {scan_id}")
         target = self.scans.get_target_brief(scan["target_id"])
         findings = self.scans.findings(scan_id)
+        # 严重度在这里补进每条 finding：前端表格要按严重度筛选/排序，
+        # 由后端统一算一次，避免前端另存一份类型→严重度的表（D6）。
+        for row in findings:
+            row["severity"] = severity_of(row.get("vuln_type")).value
 
         state_counts: dict[str, int] = {}
         for row in findings:
             key = row["state"] or "PENDING"
             state_counts[key] = state_counts.get(key, 0) + 1
 
+        pending = state_counts.get("PENDING", 0)
         metrics = {
-            "TP": state_counts.get("CONFIRMED", 0),
-            "FP": state_counts.get("REJECTED", 0),
-            "INCONCLUSIVE": state_counts.get("INCONCLUSIVE", 0),
-            "PENDING": state_counts.get("PENDING", 0),
-            "FN": None,
-            "TN": None,
-            "PRECISION": None,
-            "RECALL": None,
+            **_unmeasured(),
+            **_distribution(state_counts, pending),
+            "by_severity": severity_distribution(findings),
             "benchmark": None,
         }
         evaluation = self.evaluations.latest_run(scan_id) if self.evaluations else None
         if evaluation:
             measured = evaluation["metrics"]
-            for key in ("FN", "TN", "PRECISION", "RECALL"):
+            for key in MEASURED_METRICS:
                 metrics[key] = measured.get(key)
             metrics["benchmark"] = evaluation["benchmark"]
 
@@ -71,20 +108,17 @@ class ReporterService(Reporter):
         total_candidates = self.conclusions.count_candidates()
         decided = self.conclusions.count()
         metrics = {
-            "TP": counts.get("CONFIRMED", 0),
-            "FP": counts.get("REJECTED", 0),
-            "INCONCLUSIVE": counts.get("INCONCLUSIVE", 0),
-            "PENDING": max(total_candidates - decided, 0),
-            "FN": None,
-            "TN": None,
-            "PRECISION": None,
-            "RECALL": None,
+            **_unmeasured(),
+            **_distribution(counts, max(total_candidates - decided, 0)),
             "by_vuln_type": self.conclusions.by_vuln_type(),
+            "by_severity": self.conclusions.by_severity(),
+            "benchmark": None,
         }
         latest = self.evaluations.latest_run_global() if self.evaluations else None
         if latest:
-            for key in ("FN", "TN", "PRECISION", "RECALL"):
+            for key in MEASURED_METRICS:
                 metrics[key] = latest["metrics"].get(key)
+            metrics["benchmark"] = latest.get("benchmark")
         return metrics
 
     # ---------------------------------------------------------------------- 渲染
@@ -100,17 +134,29 @@ class ReporterService(Reporter):
 
     @staticmethod
     def _metric_line(metrics: dict) -> str:
-        fn = metrics["FN"] if metrics["FN"] is not None else UNMEASURED
-        tn = metrics["TN"] if metrics["TN"] is not None else UNMEASURED
-        precision = (f"{metrics['PRECISION']:.2%}" if metrics["PRECISION"] is not None
-                     else UNMEASURED)
-        recall = (f"{metrics['RECALL']:.2%}" if metrics["RECALL"] is not None
-                  else UNMEASURED)
+        """一行指标。TP/FP 与 FN/TN 同口径：没有真值集就不给数字。
+
+        v1.1.0 之前这里写死了 `TP={metrics['TP']}`，等于把"我们自己确认了
+        几条"当成"检出率"（D4）。现在 TP/FP 也只在评测后才有值。
+        """
+        def measured(key: str, *, pct: bool = False) -> str:
+            value = metrics.get(key)
+            if value is None:
+                return UNMEASURED
+            return f"{value:.2%}" if pct else str(value)
+
+        distribution = (
+            f"已确认={metrics.get('CONFIRMED', 0)} "
+            f"疑似={metrics.get('SUSPECTED', 0)} "
+            f"证据不足={metrics.get('INCONCLUSIVE', 0)} "
+            f"待定={metrics.get('PENDING', 0)}"
+        )
         benchmark = metrics.get("benchmark") or "-"
         return (
-            f"TP={metrics['TP']} FP={metrics['FP']} FN={fn} TN={tn} "
-            f"INCONCLUSIVE={metrics['INCONCLUSIVE']} "
-            f"精确率={precision} 召回率={recall}（真值集：{benchmark}）"
+            f"{distribution} | TP={measured('TP')} FP={measured('FP')} "
+            f"FN={measured('FN')} TN={measured('TN')} "
+            f"精确率={measured('PRECISION', pct=True)} "
+            f"召回率={measured('RECALL', pct=True)}（真值集：{benchmark}）"
         )
 
     @classmethod
@@ -122,14 +168,15 @@ class ReporterService(Reporter):
             f"- 开始: {scan['started_at']} 状态: {scan['status']}",
             f"- 指标: {cls._metric_line(data['metrics'])}",
             "",
-            "| 候选 | 类型 | 参数 | 结论 | 证据等级 | 签署 |",
-            "|---|---|---|---|---|---|",
+            "| 候选 | 类型 | 严重度 | 参数 | 结论 | 证据等级 | 签署 |",
+            "|---|---|---|---|---|---|---|",
         ]
         for row in data["findings"]:
             lines.append(
-                f"| {row['id']} | {row['vuln_type']} | {row['parameter']} | "
-                f"{row['state'] or 'PENDING'} | {row['evidence_level'] or '-'} | "
-                f"{row['signed_by'] or '-'} |"
+                f"| {row['id']} | {row['vuln_type']} | "
+                f"{severity_of(row.get('vuln_type')).value} | "
+                f"{row['parameter']} | {row['state'] or 'PENDING'} | "
+                f"{row['evidence_level'] or '-'} | {row['signed_by'] or '-'} |"
             )
         return NL.join(lines)
 
@@ -137,8 +184,10 @@ class ReporterService(Reporter):
     def _to_html(cls, data: dict) -> str:
         scan = data["scan"]
         rows = "".join(
-            "<tr><td>{id}</td><td>{vt}</td><td>{p}</td><td>{s}</td><td>{e}</td><td>{sg}</td></tr>".format(
+            "<tr><td>{id}</td><td>{vt}</td><td>{sv}</td><td>{p}</td>"
+            "<td>{s}</td><td>{e}</td><td>{sg}</td></tr>".format(
                 id=html.escape(row["id"]), vt=row["vuln_type"],
+                sv=severity_of(row.get("vuln_type")).value,
                 p=html.escape(row["parameter"]), s=row["state"] or "PENDING",
                 e=row["evidence_level"] or "-",
                 sg=html.escape(row["signed_by"] or "-"),
@@ -152,7 +201,7 @@ class ReporterService(Reporter):
             f"<p>目标: {html.escape(data['target']['url'] if data['target'] else '?')}</p>"
             f"<p>指标: {html.escape(cls._metric_line(data['metrics']))}</p>"
             '<table border="1" cellspacing="0" cellpadding="4">'
-            "<tr><th>候选</th><th>类型</th><th>参数</th><th>结论</th>"
-            "<th>证据等级</th><th>签署</th></tr>"
+            "<tr><th>候选</th><th>类型</th><th>严重度</th><th>参数</th>"
+            "<th>结论</th><th>证据等级</th><th>签署</th></tr>"
             f"{rows}</table></body></html>"
         )

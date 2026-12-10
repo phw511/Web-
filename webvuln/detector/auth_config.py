@@ -15,7 +15,7 @@ import json
 
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
-    CORS_MARKERS, JWT_MARKERS, REDIRECT_MARKERS, content_verdict, is_merely_reflected, is_merely_reflected,
+    CORS_MARKERS, JWT_MARKERS, content_verdict, is_merely_reflected,
 )
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
@@ -56,6 +56,7 @@ class CORSDetector(BaseDetector):
         out.append(FindingCandidate(
             id=uid("cand"), scan_id=scan_id, target_id=target.id,
             vuln_type=VulnType.CORS, endpoint=base.url, parameter="Origin",
+            endpoint_params=dict(base.params),
             claim=f"请求携带 Origin={CORS_ORIGIN} 后，{verdict.reason}且回显该来源",
             detector=self.name, created_at=now_iso(),
             response_excerpt=text[:400].replace("\n", " "),
@@ -97,6 +98,7 @@ class RedirectDetector(BaseDetector):
             out.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.REDIRECT, endpoint=base.url, parameter=pname,
+                endpoint_params=dict(base.params),
                 claim=f"参数「{pname}」注入外部地址后，{verdict.reason}且指向攻击域名",
                 detector=self.name, created_at=now_iso(),
                 response_excerpt=text[:400].replace("\n", " "),
@@ -123,13 +125,15 @@ class JWTDetector(BaseDetector):
                 continue
             text = _header_text(resp)
             if is_merely_reflected(text, JWT_NONE_TOKEN):
-                continue
-            verdict = content_verdict(text, JWT_MARKERS, label="JWT 响应")
+                continue          # 令牌只是被回显（可能还被 HTML 转义），不是被接受
+            verdict = content_verdict(text, JWT_MARKERS, label="JWT 响应",
+                                      echoed=(JWT_NONE_TOKEN,))
             if not verdict.matched:
                 continue
             out.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.JWT, endpoint=base.url, parameter=pname,
+                endpoint_params=dict(base.params),
                 claim=f"参数「{pname}」提交 alg=none 令牌后，{verdict.reason}",
                 detector=self.name, created_at=now_iso(),
                 response_excerpt=text[:400].replace("\n", " "),

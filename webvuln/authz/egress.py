@@ -92,6 +92,31 @@ class EgressGateway:
         self.budget = budget
 
     @staticmethod
+    def _identity_headers(row: dict, identity: str) -> dict[str, str]:
+        """从目标行取某身份的请求头（v1.1.1 / D3）。
+
+        凭证由**出口**注入而不是让各处往 HttpSpec 里塞，理由有两个：
+        1. 检测器/攻击函数不必知道"这个站怎么登录"；
+        2. HttpSpec 会被写进证据链与攻击记录，凭证不该出现在那里。
+        `spec.headers` 里显式给出的同名键优先（调用方要覆盖时不静默改写）。
+        """
+        raw = row.get(f"auth_headers_{identity}") or "{}"
+        try:
+            stored = _json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (TypeError, ValueError):
+            return {}
+        if not isinstance(stored, dict):
+            return {}
+        return {str(k): str(v) for k, v in stored.items()}
+
+    def _with_identity(self, spec: HttpSpec, row: dict,
+                       identity: str) -> HttpSpec:
+        headers = self._identity_headers(row, identity)
+        if not headers:
+            return spec
+        return spec.model_copy(update={"headers": {**headers, **spec.headers}})
+
+    @staticmethod
     def origin_of(url: str) -> str:
         p = urlparse(url)
         if not p.scheme or not p.hostname:
@@ -145,12 +170,34 @@ class EgressGateway:
             return pinned(spec, ip)
         return self.transport.send(spec)
 
-    def send(self, spec: HttpSpec) -> ResponseSnapshot:
-        """检测类出站请求（context=probe）。未授权目标零发包。"""
-        _row, ip = self.check_and_resolve(spec)
-        return self._deliver(spec, ip)
+    def send(self, spec: HttpSpec, identity: str = "a") -> ResponseSnapshot:
+        """检测类出站请求（context=probe）。未授权目标零发包。
 
-    def send_attack(self, spec: HttpSpec) -> ResponseSnapshot:
+        `identity` 选择注入哪套凭证：默认 A，IDOR 的双身份对照用 B。
+        """
+        row, ip = self.check_and_resolve(spec)
+        return self._deliver(self._with_identity(spec, row, identity), ip)
+
+    def send_as_b(self, spec: HttpSpec) -> ResponseSnapshot:
+        """以身份 B 发包（IDOR 对照）。目标未配置 B 时与 send 相同。"""
+        return self.send(spec, identity="b")
+
+    def identity_configured(self, url: str, identity: str = "b") -> bool:
+        """目标是否注册了该身份的凭证。
+
+        IDOR 的确认必须依赖"身份 B 真的存在"：如果 B 没配置，`send_as_b`
+        发出去的就是匿名请求，拿它和匿名请求比"内容一致"会得出必然为真的
+        结论——那是个假阳性制造机。宁可让调用方退回"疑似"。
+        """
+        try:
+            origin = self.origin_of(url)
+        except EgressDenied:
+            return False
+        row = self.db.one("SELECT * FROM targets WHERE url = ?", (origin,))
+        return bool(row) and bool(self._identity_headers(row, identity))
+
+    def send_attack(self, spec: HttpSpec,
+                    identity: str = "a") -> ResponseSnapshot:
         """模拟攻击出站请求（context=attack）。
 
         顺序刻意如此：先做授权校验，再做预算记账，最后发包——
@@ -158,7 +205,11 @@ class EgressGateway:
         返回的是带标记的副本，调用方原始 spec 不被修改。
         """
         marked = spec.model_copy(update={"context": "attack"})
-        _row, ip = self.check_and_resolve(marked)
+        row, ip = self.check_and_resolve(marked)
         if self.budget is not None:
             self.budget.charge_attack_request(self.origin_of(marked.url))
-        return self._deliver(marked, ip)
+        return self._deliver(self._with_identity(marked, row, identity), ip)
+
+    def send_attack_as_b(self, spec: HttpSpec) -> ResponseSnapshot:
+        """以身份 B 发起对照攻击请求（IDOR 确认用）。预算同样记账。"""
+        return self.send_attack(spec, identity="b")

@@ -17,6 +17,23 @@ from webvuln.models.schemas import (
 APPROVAL_VALIDITY_DAYS = 30
 
 
+def _json_dict(raw) -> dict:
+    """把库里的 JSON 文本读成 dict；空值/坏值一律当空 dict。
+
+    凭证列是新加的（迁移 v4），旧库读出来是缺省 '{}'，不能让旧数据把
+    `get_target` 打挂——那会让既有扫描全部失效。
+    """
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in parsed.items()} if isinstance(parsed, dict) else {}
+
+
 def _row_to_target(row: dict) -> TargetRegistration:
     return TargetRegistration(
         id=row["id"], url=row["url"],
@@ -26,6 +43,8 @@ def _row_to_target(row: dict) -> TargetRegistration:
         submitted_by=row["submitted_by"], submitted_at=row["submitted_at"],
         approved_by=row["approved_by"], approved_at=row["approved_at"],
         expires_at=row["expires_at"], allow_private=bool(row["allow_private"]),
+        auth_headers_a=_json_dict(row.get("auth_headers_a")),
+        auth_headers_b=_json_dict(row.get("auth_headers_b")),
     )
 
 
@@ -37,6 +56,8 @@ class AuthorizerService(Authorizer):
     def submit_target(
         self, username: str, url: str, scope_paths: list[str],
         base_params: dict, justification: str, allow_private: bool = False,
+        auth_headers_a: Optional[dict] = None,
+        auth_headers_b: Optional[dict] = None,
     ) -> TargetRegistration:
         origin = EgressGateway.origin_of(url)
         if self.db.one("SELECT id FROM targets WHERE url = ?", (origin,)):
@@ -46,13 +67,18 @@ class AuthorizerService(Authorizer):
             base_params=base_params, justification=justification,
             submitted_by=username, submitted_at=now_iso(),
             allow_private=allow_private,
+            auth_headers_a=dict(auth_headers_a or {}),
+            auth_headers_b=dict(auth_headers_b or {}),
         )
         self.db.execute(
             "INSERT INTO targets(id,url,scope,base_params,justification,status,"
-            "submitted_by,submitted_at,allow_private) VALUES(?,?,?,?,?,?,?,?,?)",
+            "submitted_by,submitted_at,allow_private,auth_headers_a,auth_headers_b)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (reg.id, reg.url, json.dumps(reg.scope_paths),
              json.dumps(reg.base_params), justification, reg.status.value,
-             username, reg.submitted_at, int(allow_private)),
+             username, reg.submitted_at, int(allow_private),
+             json.dumps(reg.auth_headers_a, ensure_ascii=False),
+             json.dumps(reg.auth_headers_b, ensure_ascii=False)),
         )
         return reg
 

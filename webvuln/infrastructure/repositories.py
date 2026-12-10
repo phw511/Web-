@@ -12,7 +12,8 @@ from typing import Optional
 
 from webvuln.db.database import Database
 from webvuln.models.schemas import (
-    AttackDecision, AttackResult, Conclusion, FindingCandidate, now_iso, uid,
+    AttackDecision, AttackResult, Conclusion, FindingCandidate, masked_result_payload,
+    now_iso, severity_of, uid,
 )
 
 SCAN_RUNNING = "running"
@@ -62,18 +63,21 @@ class ScanRepository:
     def add_candidate(self, candidate: FindingCandidate) -> None:
         self.db.execute(
             "INSERT INTO candidates(id,scan_id,target_id,vuln_type,endpoint,parameter,"
-            "claim,detector,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            "claim,detector,created_at,endpoint_params) VALUES(?,?,?,?,?,?,?,?,?,?)",
             (candidate.id, candidate.scan_id, candidate.target_id,
              candidate.vuln_type.value, candidate.endpoint, candidate.parameter,
-             candidate.claim, candidate.detector, candidate.created_at),
+             candidate.claim, candidate.detector, candidate.created_at,
+             json.dumps(candidate.endpoint_params, ensure_ascii=False)),
         )
 
     def get_candidate(self, candidate_id: str) -> Optional[dict]:
-        return self.db.one("SELECT * FROM candidates WHERE id=?", (candidate_id,))
+        return _unwrap_candidate(
+            self.db.one("SELECT * FROM candidates WHERE id=?", (candidate_id,))
+        )
 
     def findings(self, scan_id: str) -> list[dict]:
         """候选 + 决策 + 结论 的宽表，供报告与前端复用同一口径。"""
-        return self.db.query(
+        rows = self.db.query(
             "SELECT c.*, d.function_name, d.decision_source, d.risk_level,"
             "       con.id AS conclusion_id, con.state, con.evidence_level,"
             "       con.signed_by, con.signed_at"
@@ -82,6 +86,7 @@ class ScanRepository:
             " LEFT JOIN conclusions con ON con.candidate_id=c.id"
             " WHERE c.scan_id=? ORDER BY c.created_at", (scan_id,),
         )
+        return [_unwrap_candidate(row) for row in rows if row is not None]
 
     # ---- decisions ----
     def add_decision(self, decision: AttackDecision, risk_level: str) -> None:
@@ -127,7 +132,8 @@ class ScanRepository:
             "INSERT INTO attack_runs(id,decision_id,matched,result_json,executed_at)"
             " VALUES(?,?,?,?,?)",
             (uid("run"), decision_id, int(result.matched),
-             json.dumps(result.model_dump(), ensure_ascii=False), result.executed_at),
+             json.dumps(masked_result_payload(result), ensure_ascii=False),
+             result.executed_at),
         )
 
 
@@ -170,9 +176,13 @@ class ConclusionRepository:
             " FROM conclusions con JOIN candidates c ON c.id=con.candidate_id"
         )
         if scan_id:
-            return self.db.query(sql + " WHERE c.scan_id=? ORDER BY con.created_at",
+            rows = self.db.query(sql + " WHERE c.scan_id=? ORDER BY con.created_at",
                                  (scan_id,))
-        return self.db.query(sql + " ORDER BY con.created_at")
+        else:
+            rows = self.db.query(sql + " ORDER BY con.created_at")
+        # 严重度是类型派生值，随行返回，前端不必再自己维护一份映射（D6）
+        return [{**row, "severity": severity_of(row["vuln_type"]).value}
+                for row in rows]
 
     def state_counts(self, scan_id: Optional[str] = None) -> dict[str, int]:
         if scan_id:
@@ -196,6 +206,23 @@ class ConclusionRepository:
             " JOIN candidates c ON c.id=con.candidate_id"
             " GROUP BY c.vuln_type, con.state"
         )
+
+    def by_severity(self) -> list[dict]:
+        """按严重度聚合（D6）。严重度是类型的派生属性，在 Python 侧归并即可，
+        不必为此在候选表里冗余一列——类型改了，严重度自动跟着改。"""
+        agg: dict[str, dict] = {}
+        for row in self.by_vuln_type():
+            sev = severity_of(row["vuln_type"]).value
+            bucket = agg.setdefault(sev, {"severity": sev, "n": 0,
+                                          "confirmed": 0, "suspected": 0})
+            bucket["n"] += row["n"]
+            if row["state"] == "CONFIRMED":
+                bucket["confirmed"] += row["n"]
+            elif row["state"] == "SUSPECTED":
+                bucket["suspected"] += row["n"]
+        order = ("critical", "high", "medium", "low")
+        return sorted(agg.values(), key=lambda b: order.index(b["severity"])
+                      if b["severity"] in order else len(order))
 
     def count_candidates(self) -> int:
         return self.db.one("SELECT COUNT(*) AS n FROM candidates")["n"]
@@ -277,3 +304,25 @@ def _unwrap_run(row: dict) -> dict:
     payload = json.loads(row["metrics_json"])
     metrics = payload.get("metrics", payload)
     return {**row, "metrics": metrics, "detail": payload}
+
+
+def _unwrap_candidate(row: Optional[dict]) -> Optional[dict]:
+    """把候选行的 JSON 列解析成对象。
+
+    `endpoint_params` 在库里是 TEXT（SQLite 没有 JSON 类型），上层若拿到字符串
+    会静默退化成"空参数"——攻击就打到站点首页了，正是 D1 的症状。在仓储边界
+    统一解析，避免每个调用方各写一遍 json.loads。
+    """
+    if row is None:
+        return None
+    out = dict(row)
+    raw = out.get("endpoint_params")
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = {}
+        out["endpoint_params"] = parsed if isinstance(parsed, dict) else {}
+    elif raw is None:
+        out["endpoint_params"] = {}
+    return out

@@ -51,6 +51,50 @@ class RiskLevel(str, Enum):
     HIGH = "high"
 
 
+class Severity(str, Enum):
+    """漏洞严重度：与"攻击函数风险等级"是两个概念。
+
+    `RiskLevel` 约束的是**验证动作**会不会造成影响（是否需要人工审批），
+    `Severity` 描述的是**漏洞本身**若被利用的后果。把两者混用会让
+    "只读探测"被当成"低危漏洞"，报告也就失去排序意义。
+    """
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+# 严重度按漏洞类型的唯一映射。新增类型必须在这里登记，否则前端会落回灰色，
+# 报告也无法按严重度排序（v1.1.0 的 `Stats.vue` 只覆盖 5 种类型）。
+SEVERITY_BY_VULN_TYPE: dict[str, Severity] = {
+    "cmdi": Severity.CRITICAL,      # 命令执行，通常可直接拿到 shell
+    "ssti": Severity.CRITICAL,      # 模板注入，等价于服务端代码执行
+    "deser": Severity.CRITICAL,     # 反序列化，通常等价于 RCE
+    "sqli": Severity.HIGH,
+    "xxe": Severity.HIGH,
+    "ssrf": Severity.HIGH,
+    "lfi": Severity.HIGH,
+    "jwt": Severity.HIGH,
+    "idor": Severity.HIGH,
+    "xss": Severity.MEDIUM,
+    "cors": Severity.MEDIUM,
+    "config": Severity.MEDIUM,
+    "redirect": Severity.LOW,
+}
+
+SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def severity_of(vuln_type) -> Severity:
+    """按漏洞类型取严重度；未知类型按 MEDIUM 处理并保持可排序。
+
+    不抛异常：报告/统计不应因为某个历史类型未登记就整页失败。
+    """
+    key = getattr(vuln_type, "value", vuln_type) or ""
+    return SEVERITY_BY_VULN_TYPE.get(str(key).lower(), Severity.MEDIUM)
+
+
 class EvidenceLevel(str, Enum):
     CLAIM = "ClaimOnly"
     STATIC = "Static"
@@ -62,6 +106,10 @@ class CandidateState(str, Enum):
     CANDIDATE = "CANDIDATE"
     ATTACKED = "ATTACKED"
     CONFIRMED = "CONFIRMED"
+    # 疑似：证据指向漏洞，但单身份/单次观测不足以排除"公开数据"等正常解释。
+    # 典型场景是 IDOR——没有第二个身份就无法证明"读到了别人的对象"。
+    # 该状态不可签署、不计入 TP（见 reporter / evaluation）。
+    SUSPECTED = "SUSPECTED"
     REJECTED = "REJECTED"
     INCONCLUSIVE = "INCONCLUSIVE"
 
@@ -114,6 +162,16 @@ class TargetRegistration(BaseModel):
     approved_at: Optional[str] = None
     expires_at: Optional[str] = None
     allow_private: bool = False                # SSRF 防护例外：本地靶场需走高危审批
+    # v1.1.1（D3）：IDOR 需要"用户 A 能否读到用户 B 的对象"这一步，也就需要
+    # 两个身份。两套凭证都以请求头形式提供（Cookie/Authorization 均可），
+    # 只有 A 时不判越权结论，最高只能给 SUSPECTED。
+    # 凭证只在出口内使用，不写入证据链与报告。
+    auth_headers_a: dict[str, str] = Field(default_factory=dict)
+    auth_headers_b: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def has_dual_identity(self) -> bool:
+        return bool(self.auth_headers_a) and bool(self.auth_headers_b)
 
 
 class FindingCandidate(BaseModel):
@@ -126,6 +184,10 @@ class FindingCandidate(BaseModel):
     claim: str                                 # 检测器自述证据（ClaimOnly 级）
     detector: str
     created_at: str
+    # v1.1.1：发现层给出的端点参数快照。攻击阶段必须用**这个端点和这组参数**
+    # 复验，而不是目标注册时的根地址——否则子页面上的漏洞会被漏判（D1）。
+    # 默认空 dict 兼容旧数据与旧调用方。
+    endpoint_params: dict[str, str] = Field(default_factory=dict)
     # v1.1.0：检测阶段的原始响应摘录，供 Agent 决策上下文使用（可为空，
     # 旧检测器不填也不影响）。不放完整响应体，避免证据库膨胀。
     response_excerpt: str = ""
@@ -170,6 +232,9 @@ class AttackResult(BaseModel):
     response_status: int
     response_excerpt: str
     matched: bool
+    # v1.1.1（D3）：证据指向漏洞但不足以"确认"时为 True（典型：单身份下的
+    # 对象引用差异）。结论层据此落 SUSPECTED，而不是把疑似当已复现。
+    suspected: bool = False
     executed_at: str
 
 
@@ -206,3 +271,28 @@ class Conclusion(BaseModel):
 class UserAccount(BaseModel):
     username: str
     role: Role
+
+
+# v1.1.1（D3）：目标可以注册 A/B 两套身份凭证。凭证只允许出现在出站请求里，
+# 一旦随证据/报告落盘就是泄漏——证据要能被第三方复核，不等于要交出密码。
+SENSITIVE_HEADER_NAMES = frozenset({
+    "authorization", "cookie", "set-cookie", "proxy-authorization",
+    "x-api-key", "x-auth-token", "x-lab-user",
+})
+
+
+def mask_headers(headers: dict[str, str]) -> dict[str, str]:
+    """把敏感请求头的值替换为 ***，保留键名（复核时需要知道用了哪个身份）。"""
+    return {
+        key: ("***" if str(key).lower() in SENSITIVE_HEADER_NAMES else value)
+        for key, value in (headers or {}).items()
+    }
+
+
+def masked_result_payload(result: "AttackResult") -> dict:
+    """落证据用的攻击结果快照：请求头先去敏。"""
+    payload = result.model_dump()
+    request = payload.get("request")
+    if isinstance(request, dict) and isinstance(request.get("headers"), dict):
+        request["headers"] = mask_headers(request["headers"])
+    return payload

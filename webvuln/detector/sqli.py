@@ -25,6 +25,7 @@ from webvuln.contracts.verdict import (
     differential_verdict,
     error_keyword_verdict,
     length_ratio,
+    timing_verdict,
 )
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
@@ -37,25 +38,74 @@ class SQLiDetector(BaseDetector):
     name = "sqli_error_boolean_v1"
     vuln_types = (VulnType.SQLI,)
 
-    def _probe(self, gateway, base: HttpSpec, param: str, suffix: str) -> str:
+    def _probe(self, gateway, base: HttpSpec, param: str, suffix: str):
         spec = base.model_copy(update={
             "params": {**base.params, param: base.params.get(param, "") + suffix}
         })
-        return gateway.send(spec).body
+        return gateway.send(spec)
 
     def _boolean_signal(self, gateway, base: HttpSpec, param: str) -> DiffVerdict:
         """布尔型判定。差异不足阈值时不复验——省两次请求，结论不变。"""
-        true_body = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD)
-        false_body = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD)
+        true_body = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD).body
+        false_body = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD).body
         if length_ratio(true_body, false_body) <= DIFF_THRESHOLD:
             return DiffVerdict(False, "恒真/恒假响应长度差异未达阈值")
 
-        replay_true = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD)
-        replay_false = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD)
+        replay_true = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD).body
+        replay_false = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD).body
         return differential_verdict(
             true_body, false_body, replay_true, replay_false,
             label_a="恒真条件", label_b="恒假条件",
         )
+
+    @staticmethod
+    def _control_payload(payload: str) -> str:
+        """与探测载荷等长的惰性对照。
+
+        回显型站点会把载荷原样打印出来，响应长度天然变长；把它当成
+        "联合查询注入了结果集"就是 D5 的误报。等长对照与载荷只差内容、
+        不差长度，两者响应的差异才可能来自 SQL 语义。
+        """
+        prefix = "wvctl"
+        return prefix + "z" * max(len(payload) - len(prefix), 1)
+
+    def _supplementary_signal(self, gateway, base: HttpSpec, param: str,
+                             baseline_resp) -> str:
+        for tag, payload, desc in SQLI_PAYLOAD_VARIANTS[2:]:
+            try:
+                probe = self._probe(gateway, base, param, payload)
+                replay = self._probe(gateway, base, param, payload)
+            except Exception:
+                continue
+            if probe.body != replay.body:
+                continue           # 页面自身不稳定，差异不可信
+
+            if tag == "时间":
+                # 时间型只看耗时：长度变化与"注入成功"没有因果关系（D5）。
+                verdict = timing_verdict(
+                    int(getattr(baseline_resp, "elapsed_ms", 0) or 0),
+                    int(getattr(probe, "elapsed_ms", 0) or 0),
+                    int(getattr(replay, "elapsed_ms", 0) or 0),
+                )
+                if verdict.matched:
+                    return f"{tag}型信号：{desc}；{verdict.reason}"
+                continue
+
+            control = self._control_payload(payload)
+            try:
+                ctrl = self._probe(gateway, base, param, control)
+                ctrl_replay = self._probe(gateway, base, param, control)
+            except Exception:
+                continue
+            if ctrl.body != ctrl_replay.body:
+                continue
+            verdict = differential_verdict(
+                probe.body, ctrl.body, replay.body, ctrl_replay.body,
+                label_a=f"{tag}载荷", label_b="等长对照",
+            )
+            if verdict.matched:
+                return f"{tag}型信号：{desc}；{verdict.reason}"
+        return ""
 
     def detect(
         self,
@@ -86,7 +136,7 @@ class SQLiDetector(BaseDetector):
                 # 错误型/布尔型沿用原判定（严格重放），联合/堆叠/时间型
                 # 只有在错误型与布尔型都未命中时才补充探测，避免重复候选。
                 error_body = self._probe(gateway, base, pname,
-                                         SQLI_PAYLOAD_VARIANTS[0][1])
+                                         SQLI_PAYLOAD_VARIANTS[0][1]).body
                 error_verdict = error_keyword_verdict(error_body)
                 bool_verdict = self._boolean_signal(gateway, base, pname)
 
@@ -100,22 +150,12 @@ class SQLiDetector(BaseDetector):
                         f"布尔型信号：{bool_verdict.reason}（基线 {len(baseline)} 字节）")
 
                 if not signals and baseline_stable:
-                    # 补充载荷：判据 = 载荷响应与基线有长度差异 + 基线自身
-                    # 与载荷自身都重放逐字节一致。仍沿用 DIFF_THRESHOLD 与
-                    # 严格重放口径，不引入宽松阈值。
-                    for tag, payload, desc in SQLI_PAYLOAD_VARIANTS[2:]:
-                        try:
-                            a = self._probe(gateway, base, pname, payload)
-                            a_replay = self._probe(gateway, base, pname, payload)
-                        except Exception:
-                            continue
-                        if a != a_replay:
-                            continue           # 页面自身不稳定，差异不可信
-                        if length_ratio(a, baseline) > DIFF_THRESHOLD:
-                            signals.append(
-                                f"{tag}型信号：{desc}，载荷响应 {len(a)} 字节"
-                                f"与基线 {len(baseline)} 字节差异超阈值且重放一致")
-                            break
+                    # 补充载荷：联合/堆叠与等长对照比较，时间型只看耗时。
+                    # 判据仍是严格复验 + DIFF_THRESHOLD，不引入宽松阈值。
+                    extra = self._supplementary_signal(
+                        gateway, base, pname, baseline_resp)
+                    if extra:
+                        signals.append(extra)
             except Exception:  # 网络错误等：该参数跳过，不误报
                 continue
 
@@ -126,6 +166,7 @@ class SQLiDetector(BaseDetector):
             candidates.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.SQLI, endpoint=base.url, parameter=pname,
+                endpoint_params=dict(base.params),
                 claim=claim, detector=self.name, created_at=now_iso(),
                 response_excerpt=error_excerpt[:400] or signals[0][:400],
                 response_status=status,

@@ -52,6 +52,7 @@ class ConfigExposureDetector(BaseDetector):
             out.append(FindingCandidate(
                 id=uid("cand"), scan_id=scan_id, target_id=target.id,
                 vuln_type=VulnType.CONFIG, endpoint=spec.url, parameter=path,
+                endpoint_params={},
                 claim=f"路径 {path} 返回 200，{verdict.reason}",
                 detector=self.name, created_at=now_iso(),
             ))

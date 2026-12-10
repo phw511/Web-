@@ -17,7 +17,7 @@ python -m webvuln.cli create-user -u sig1     -p sigpass1  -r signer
 python -m webvuln.cli serve              # API 文档 http://localhost:8000/docs
 
 # 2. 前端（Node 20+）
-cd frontend && npm install && npm run dev   # http://localhost:5173（代理至 8000）
+cd frontend && npm ci && npm run dev   # http://localhost:5173（代理至 8000；依赖按 package-lock.json 锁定）
 
 # 3. 或一体化 Docker
 docker compose up -d --build                # 前端 http://localhost:8080

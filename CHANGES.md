@@ -1,5 +1,128 @@
 # 变更清单
 
+## v1.1.1（2026-12-10）：可信度修复（D1–D7）
+
+> 基准：`Web--main-v1.1.0.zip`。实测：`232 passed, 1 skipped`（新增 48 个判定
+> 自测用例）；`lab-eval` 仍为 TP=5/FP=0/FN=0/TN=10，但越权那条现在走的是
+> **双身份对照**而不是单身份猜测。
+
+这一版不加检测能力，只修"结论不可信"的七处缺陷。共同特征是：测试全绿、
+指标漂亮，但报告会给出错误答案。
+
+### D1（高）验证攻击发往错误地址
+
+`scan_service._execute_and_conclude` 固定用 `target.url + target.base_params`
+构造攻击请求，候选自己的 `endpoint`/`parameter` 从未被使用。爬虫在
+`/search?x=` 上发现的真实 XSS，验证时被发到站点首页，结论必然是"证据不足"。
+内置靶场 5 个洞都在根路径上，所以靶场评测发现不了。
+
+- `FindingCandidate` 增 `endpoint_params`（迁移 v4 落库，仓储边界解析 JSON）；
+- 新增 `_attack_base()`：**用候选的端点和参数**构造攻击请求，旧候选（空参数）
+  退回目标注册参数，行为兼容；
+- 决策上下文改为携带候选的整组参数，Agent 看到的请求与真实发出的请求一致；
+- 新增 `tests/test_subpage_and_idor.py::test_subpage_vulnerability_attack_goes_to_subpage`：
+  起一个"洞在 `/search`"的站点，断言攻击请求的 URL 与参数都落在子页面上；
+- 再增 `::test_subpage_attack_observed_by_server`：从**站点视角**复核。测试站点自己
+  记录每条收到的请求（路径/参数/头），断言带攻击标记头的流量**全部**落在 `/search`、
+  带的是候选参数 `x` 而非注册参数 `q`、且确实携带载荷。理由：上一条读的是平台自己的
+  `attack_runs.request`，那是编排层构造的 spec，D1 的原始症状恰恰是"平台以为打对了、
+  站点根本没收到"——只有两个视角都对上才算修好。
+  检测阶段的探测包与攻击包用同一个金丝雀，无法按内容区分，因此由**测试**包装
+  `send_attack` 注入标记头；没有把标记头做进产品（携带"我是攻击流量"的抬头会让
+  WAF 一眼识别，反而削弱检测能力）。
+  变异验证：把 `_attack_base` 换回"固定打根地址 + 注册参数"的旧实现，这两条测试
+  分别报"验证攻击没有打到子页面"和"攻击请求打到了非候选路径 `['/']`"。
+
+### D2（高）转义回显被当成"服务端解析了载荷"
+
+`payload in body` 在站点做 HTML 转义后失效，而特征词（`file:///etc/passwd`、
+`7*7`）仍留在转义后的回显里，于是安全站点被确认了 XXE 与 JWT。
+
+- `verdict.py` 增 `_normalized()`（多轮 HTML 反转义 + 空白折叠）、
+  `residual_text()`（先剔除回显再比对）、`evaluated_verdict()`（三步判定）；
+- 特征词收紧：删 `groups=`、裸 `admin`、`rce`（`resource` 的子串）、载荷自带的
+  `7*7` 与文件路径；SSTI 改用 `wvxss7k49`（标记与求值结果相连）；
+- 全部检测器与攻击函数改用同一入口，`auth_config_probe` 的 JWT 分支修掉
+  "算了 `reflected` 却没用"的断言错误；
+- 新增 13 类检测器的"必中/不误报"矩阵，以及 S1–S3 三种安全站点形态
+  （HTML 转义 / URL 编码 / 带换行缩进）的参数化用例。
+
+### D3（高）越权检测没有身份概念
+
+原判据是"换个 id 响应不同"，单身份下任何公开目录都会被报越权，且攻击函数
+复用同一判定，把"疑似"写成"已确认"。
+
+- 目标注册支持 A/B 两套凭证（`auth_headers_a/b`，迁移 v4）；凭证由**出口**注入，
+  不进入 `HttpSpec`/证据链；
+- 新增 `CandidateState.SUSPECTED`：不可签署、不计入 TP；
+- IDOR 判定两层：对象性（换 id 内容变）+ 越权性（身份 B 读到同一对象且逐字节一致）；
+  无 B 身份 → 最高 SUSPECTED；B 被拒/内容不同 → 不命中；
+- `AttackResult.suspected` 把"疑似"传达到结论层；`identity_configured()` 防止
+  "B 没配置却拿匿名请求和匿名请求比"的假阳性；
+- 靶场加 `/account`（有归属校验）与 `X-Lab-User` 身份头，`lab-eval` 注册 alice/bob；
+- 前端注册页增加两套凭证输入与 A/B 标识。
+
+### D4（中）无真值集时指标自证
+
+原实现 `TP=已确认数`、`FP=已排除数`，而全项目没有任何代码会写"已排除"，
+于是 FP 恒为 0、误报被显示成 TP。
+
+- 无评测运行：`TP/FP/FN/TN/PRECISION/RECALL` 一律 `None`（未度量）；
+- 新增结论分布：`CONFIRMED / SUSPECTED / INCONCLUSIVE / REJECTED / PENDING`；
+- MD/HTML/文本报告与前端全部改口径，`0` 与"未度量"不再混用。
+
+### D5（中）联合/堆叠/时间型把"回显变长"当注入
+
+- 联合/堆叠型改为与**等长惰性对照载荷**比较（长度相同，差异才可能来自 SQL 语义）；
+- 时间型只看耗时（`timing_verdict`），探测与重放都要显著超过基线；
+- 判定仍要求重放逐字节一致，与既有严格口径一致。
+
+### D6（中）严重度与筛选/导出
+
+- `severity_of(vuln_type)` 类型基线 + 状态修正（疑似/证据不足在展示上降一档）；
+- `metrics.by_severity`、每条 findings/conclusion 带 `severity`；
+- `Stats.vue` 增严重度环形图，13 类配色补全；`Scans.vue` 增结论/严重度/类型/关键字
+  筛选、列排序、JSON 导出（复用 `/api/reports/{id}?format=json`）。
+
+### D7（低）重复与死代码
+
+- 删除 `server_side.py`/`template_deser.py`/`server_side_probe.py`/
+  `auth_config_probe.py` 里重复的 import 与重复判断；
+- 删除 `agent/select.py` 中"按信号标签选函数"的死分支（每类只有 1 个函数，
+  该分支永不执行），并更新对应测试为"选择确定、取注册顺序第一个"。
+
+### 测试口径修正
+
+- `test_private_ip_blocked_unless_flagged`：原用例提交与审批都写 `allow_private=True`
+  再断言 200，名不副实。现在断言"未声明内网地址 → 审批拒绝 + 出口拒绝发包"，
+  另加"声明后放行"的对照用例。
+
+### 前端构建与依赖锁定（实测，产物不入库）
+
+在临时副本（`frontend/` 的拷贝）里重跑，确认 D6 改的三个视图仍能编译：
+
+| 项 | 实测值 |
+|---|---|
+| `package-lock.json` | lockfileVersion 3，81 个条目（80 个依赖全部带 integrity），40 705 字节，**随仓库提交** |
+| `npm ci` | 33 个包，`node_modules` 40 MB，3 s（本地缓存命中） |
+| 版本 | vue 3.5.47 / vue-router 4.6.5 / vite 5.4.21 / @vitejs/plugin-vue 5.2.4 / rollup 4.70.2 / esbuild 0.21.5 / Node v22.23.4 |
+| `vite build` | 39 模块，634 ms |
+| 产物 | JS 123.16 kB（gzip 48.01 kB）、CSS 4.05 kB、index.html 0.27 kB |
+
+`node_modules`、`dist`、`frontend/dist` 仍在 `.gitignore` 中，不入库。
+
+**可复现性证据**：`npm install`（按范围解析）与 `npm ci`（按 lock 安装）两次构建的产物
+文件名完全相同——`index-B5GWzxA0.js` / `index-BVx1Pbio.css`。Vite 的产物名带内容哈希，
+文件名一致即内容一致，说明 lock 锁住的依赖树确实能重建出同一份前端。
+
+`package.json` 里的范围写法（`^3.4.0` 等）保留不变：lock 负责"装到哪一版"，
+`package.json` 负责"允许哪一段"。升级依赖时用 `npm update`，并一并提交新的 lock。
+
+顺带修一处 lock 落了也没用的地方：`Dockerfile.frontend` 原来只 `COPY
+frontend/package.json` 就 `npm install`，lock 还没进构建上下文，镜像里装的仍是按范围
+解析的版本。改为 `COPY frontend/package.json frontend/package-lock.json` + `npm ci`。
+（本机无 Docker，这条只做了静态修改，未跑 `docker compose build` 验证。）
+
 ## v1.1.0（2026-12-09）：扫描能力扩展
 
 > 基准：`Web--main-v1.0.2.zip`。实测：`182 passed`；`lab-eval` 仍为
