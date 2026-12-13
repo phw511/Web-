@@ -8,10 +8,16 @@ v1.0.1 的问题是同一个页面可以同时得到"不是注入"（检测器 2
 1. `differential_verdict` 的三种结局（命中 / 差异不足 / 响应不稳定）语义正确；
 2. 检测器与攻击函数对同一份响应给出一致的 matched；
 3. 动态页面（重放不一致）一律不判命中，无论差异多大。
+
+## v1.1.2（健康项 4.2）：去掉不可复现的随机
+
+原来 `ScriptedGateway(jitter=True)` 用 `random.randint(800, 1200)` 模拟动态页面：
+断言依赖一次随机结果，偶发失败无从复现，而且它按载荷原文分支返回
+（`SQLI_TRUE_PAYLOAD in q`）——与检测器自证同一个毛病。现在改用语义站点：
+`q` 真的拼进 SQLite；动态页面由站点属性 `dynamic_noise` 表达（按请求序号
+产生确定性噪声），失败可 100% 重放。
 """
 from __future__ import annotations
-
-import random
 
 import pytest
 
@@ -23,8 +29,9 @@ from webvuln.contracts.verdict import (
     length_ratio,
 )
 from webvuln.detector.sqli import SQLiDetector
+from webvuln.lab.semantic_site import SemanticSite
 from webvuln.models.schemas import (
-    FindingCandidate, HttpSpec, ResponseSnapshot, TargetRegistration,
+    FindingCandidate, HttpSpec, TargetRegistration,
 )
 
 
@@ -57,29 +64,17 @@ def test_length_ratio_is_symmetric():
 
 
 # --------------------------------------------------------------- 口径一致性
-class ScriptedGateway:
-    """按请求参数返回固定响应；可选注入随机噪声模拟动态页面。"""
+def _vulnerable_site() -> SemanticSite:
+    """搜索页真的查库并原样回显：恒真/恒假得到真实结果集差异。"""
+    return SemanticSite({"q": ("sql", "echo")}, base_url="http://x")
 
-    def __init__(self, jitter: bool = False):
-        self.jitter = jitter
 
-    def _respond(self, spec: HttpSpec) -> str:
-        q = spec.params.get("q", "")
-        if self.jitter:
-            return "y" * random.randint(800, 1200)
-        if SQLI_TRUE_PAYLOAD in q:
-            return "A" * 600
-        if SQLI_FALSE_PAYLOAD in q:
-            return ""
-        if "'" in q:
-            return "You have an error in your SQL syntax"
-        return "Welcome. Items: book, pen, cup."
+def _dynamic_site() -> SemanticSite:
+    """动态页面：只回显、不查库，且每次响应长度都不同。
 
-    def send(self, spec):
-        return ResponseSnapshot(status_code=200, body=self._respond(spec))
-
-    def send_attack(self, spec):
-        return ResponseSnapshot(status_code=200, body=self._respond(spec))
+    不查库是有意的——这样"没有注入"是站点的真实属性，而不是"桩没写分支"。
+    """
+    return SemanticSite({"q": "echo"}, dynamic_noise=True, base_url="http://x")
 
 
 def _target():
@@ -95,7 +90,7 @@ def _base():
 
 
 def test_detector_and_attack_function_agree_on_vulnerable_target():
-    gateway = ScriptedGateway()
+    gateway = _vulnerable_site()
     candidates = SQLiDetector().detect(gateway, _target(), _base(), "s1")
     assert len(candidates) == 1
 
@@ -106,7 +101,7 @@ def test_detector_and_attack_function_agree_on_vulnerable_target():
 
 def test_detector_and_attack_function_agree_on_dynamic_page():
     """动态页面：检测器不产候选，攻击函数即使被强行调用也必须说"没复现"。"""
-    gateway = ScriptedGateway(jitter=True)
+    gateway = _dynamic_site()
     assert SQLiDetector().detect(gateway, _target(), _base(), "s1") == []
 
     forced = FindingCandidate(

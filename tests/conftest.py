@@ -1,6 +1,27 @@
-"""测试设施：临时目录容器 + 模拟易受攻击端点的 FakeTransport。"""
+"""测试设施：临时目录容器 + 语义站点传输层。
+
+## v1.1.2（健康项 1.1 / 2.4）
+
+原来的 `FakeVulnTransport` 按检测器发出的载荷子串返回预置响应：
+
+    if "'1'='2" in q: 返回短页
+    if q.endswith("'"): 返回数据库报错
+    ...
+
+它是整份测试套件里被复用最多的桩，于是"SQLi 能确认""指标 TP=1"这类结论
+全都建立在"桩为检测器定制了返回值"之上——检测器发什么，桩就回什么，
+天然全中。这正是项目自己在 `lab/target.py` 里写明的循环论证。
+
+现在改用 `webvuln/lab/semantic_site.py`：`q` 真的拼进 SQLite，裸引号产生真实
+的语法错误，恒真/恒假得到真实的结果集。测试仍然完全离线（进程内 Transport，
+不开 socket），出口层的授权校验也仍然生效——被授权拦下的请求一条都不发。
+
+健康项 2.4：离线 DNS 兜底地址不再"埋一个魔数"，而是命名常量 + 可用环境变量
+覆盖，并写清为什么必须是一个**真实公网**地址。
+"""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -10,16 +31,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from webvuln.config import Settings
 from webvuln.container import Container
-from webvuln.contracts.transport import Transport
-from webvuln.models.schemas import ResponseSnapshot, Role
+from webvuln.lab.semantic_site import SemanticSite
+from webvuln.models.schemas import Role
 
 
 # 离线/无 DNS 环境的测试域名解析兜底：
 # 测试用 *.example.com 等假域名注册目标，approve_target 与 EgressGateway.check()
 # 会先 getaddrinfo 解析以判断公网/私网。真实环境有 DNS，离线沙箱没有。
-# 该 autouse 夹具把解析失败的域名统一映射到公网地址（非私网、非回环），
-# 使测试不依赖真实 DNS 也可稳定运行（扫描本身用 FakeVulnTransport，不触网）。
-_OFFLINE_PUBLIC_IP = "93.184.216.34"  # example.com 的真实公网地址
+# 该 autouse 夹具把解析失败的域名统一映射到该地址，使测试不依赖真实 DNS。
+#
+# 为什么不能用 192.0.2.x / 10.x 这类"文档地址"：
+# `EgressGateway` 用 `ipaddress.is_private/is_reserved` 判 SSRF，文档保留段
+# 会被判成内网，测试里的"公网目标"随即全部变成"被拦截"。因此必须是一个真的
+# 可路由公网地址（默认取 example.com 的地址），并允许用环境变量覆盖，
+# 以免某一网络环境下该地址发生变化后又变成一处无法解释的硬编码。
+OFFLINE_PUBLIC_IP = os.environ.get("WEBVULN_TEST_PUBLIC_IP", "93.184.216.34")
 
 
 @pytest.fixture(autouse=True)
@@ -33,36 +59,23 @@ def _offline_dns(monkeypatch):
             return _orig_getaddrinfo(host, *args, **kwargs)
         except socket.gaierror:
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
-                     (_OFFLINE_PUBLIC_IP, 0))]
+                     (OFFLINE_PUBLIC_IP, 0))]
 
     monkeypatch.setattr(socket, "getaddrinfo", _patched_getaddrinfo)
 
 
-class FakeVulnTransport(Transport):
-    """模拟带 SQLi 布尔差异的易受攻击端点。
+def vulnerable_site() -> SemanticSite:
+    """默认测试靶标：`q` 真的拼进 SQLite（SQLi 可确认），其余参数惰性。
 
-    - 恒假条件 → 短响应；恒真 → 长响应；裸引号 → 数据库报错
-    - 记录所有请求以便断言"未授权零发包"
+    进程内求值、不开 socket；`requests` 记录所有已发出的请求，供
+    "未授权时零发包"一类断言使用。
     """
+    return SemanticSite({"q": "sql"}, base_url="http://vuln.example.com")
 
-    def __init__(self, vulnerable: bool = True):
-        self.vulnerable = vulnerable
-        self.requests = []
 
-    def send(self, spec) -> ResponseSnapshot:
-        self.requests.append(spec)
-        q = spec.params.get("q", "")
-        if self.vulnerable:
-            if "'1'='2" in q:
-                return ResponseSnapshot(status_code=200, body="Empty.")
-            if q.endswith("'"):
-                return ResponseSnapshot(
-                    status_code=500,
-                    body="You have an error in your SQL syntax; check the manual")
-            return ResponseSnapshot(status_code=200,
-                                    body="Welcome. Items: book, pen, cup, desk.")
-        return ResponseSnapshot(status_code=200,
-                                body="Welcome. Items: book, pen, cup, desk.")
+def inert_site() -> SemanticSite:
+    """对照站点：所有参数惰性，响应稳定——用于"应当零候选"的负样本。"""
+    return SemanticSite(base_url="http://safe.example.com")
 
 
 @pytest.fixture()
@@ -74,7 +87,7 @@ def container(tmp_path):
         jwt_secret="test-only-secret-0123456789abcdef",
     )
     c = Container(settings)
-    c.transport = FakeVulnTransport(vulnerable=True)
+    c.transport = vulnerable_site()
     c.gateway.transport = c.transport
     c.users.create("admin", "admin123", Role.ADMIN)
     c.users.create("sub1", "subpass1", Role.SUBMITTER)

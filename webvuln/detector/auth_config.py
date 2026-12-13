@@ -17,6 +17,7 @@ from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     CORS_MARKERS, JWT_MARKERS, content_verdict, is_merely_reflected,
 )
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -47,7 +48,7 @@ class CORSDetector(BaseDetector):
         })
         try:
             resp = gateway.send(spec)
-        except Exception:
+        except PROBE_FAILURES:
             return out
         text = _header_text(resp)
         verdict = content_verdict(text, CORS_MARKERS, label="CORS 响应")
@@ -78,7 +79,7 @@ class RedirectDetector(BaseDetector):
             })
             try:
                 resp = gateway.send(spec)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             # 开放重定向的证据就是 Location 头指向攻击者 URL —— 这不是
             # "载荷被回显"，而是服务端真的拿它做了跳转目标，不能套用
@@ -121,7 +122,7 @@ class JWTDetector(BaseDetector):
             })
             try:
                 resp = gateway.send(spec)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             text = _header_text(resp)
             if is_merely_reflected(text, JWT_NONE_TOKEN):

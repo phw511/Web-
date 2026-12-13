@@ -82,6 +82,7 @@ class ScanService:
         })
 
         candidates_count = 0
+        detector_faults: list = []      # 检测器自身异常（健康项 4.3），随结果返回
         executed = pending = suspended = 0
         discovered: list = []
         try:
@@ -96,6 +97,13 @@ class ScanService:
             self._check_time("检测启动", scan_id)
             candidates = self.engine.run(target, scan_id, discovered)
             candidates_count = len(candidates)
+
+            # 健康项 4.3：检测器自身异常 → 写完证据链再继续。
+            # "没能测"必须和"测过没发现"区分开，否则一次属性名拼错就会永久
+            # 表现为"该目标安全"，而这在扫描器产品里是最难被发现的错误。
+            detector_faults = list(getattr(self.engine, "faults", []) or [])
+            for fault in detector_faults:
+                self.evidence.append(scan_id, "detector_fault", fault)
 
             for cand in candidates:
                 self._check_time("逐个候选决策前", scan_id)
@@ -147,7 +155,8 @@ class ScanService:
                 # 编排层可控的两项：停止扫描，如实留痕，不抛给调用方
                 self.scans.set_status(scan_id, STATUS_STOPPED_BUDGET)
                 return self._result(scan_id, candidates_count, executed, pending,
-                                    suspended, str(exc), STATUS_STOPPED_BUDGET)
+                                    suspended, str(exc), STATUS_STOPPED_BUDGET,
+                                    detector_faults=len(detector_faults))
             # 请求数/并发：属于"某条攻击被出口/执行器拦下"，必须上抛，不能静默
             self.scans.set_status(scan_id, STATUS_FAILED)
             raise
@@ -160,7 +169,8 @@ class ScanService:
 
         self.scans.set_status(scan_id, STATUS_FINISHED)
         return self._result(scan_id, candidates_count, executed, pending,
-                            suspended, "", STATUS_FINISHED)
+                            suspended, "", STATUS_FINISHED,
+                            detector_faults=len(detector_faults))
 
     # -------------------------------------------------------- 人工审批后续跑（中高危）
     def execute_approved(self, actor: str, decision_id: str, action: str,
@@ -251,10 +261,12 @@ class ScanService:
 
     @staticmethod
     def _result(scan_id: str, candidates: int, executed: int, pending: int,
-                suspended: int, stopped: str, status: str) -> dict:
+                suspended: int, stopped: str, status: str,
+                detector_faults: int = 0) -> dict:
         return {
             "scan_id": scan_id,
             "candidates": candidates,
+            "detector_faults": detector_faults,
             "auto_executed": executed,
             "pending_approval": pending,
             "suspended": suspended,

@@ -30,7 +30,7 @@ import threading
 
 import requests
 
-from webvuln.contracts.transport import Transport
+from webvuln.contracts.transport import Transport, TransportError
 from webvuln.models.schemas import HttpSpec, ResponseSnapshot
 
 MAX_BODY_CHARS = 20000   # 证据体量上限：只留可判定的片段，不存整页
@@ -73,10 +73,19 @@ class RequestsTransport(Transport):
     def send(self, spec: HttpSpec) -> ResponseSnapshot:
         # 每次新建 Session：连接池复用会跳过 DNS，让"钉 IP"失去意义
         with self._session() as session:
-            response = session.request(
-                spec.method, spec.url, headers=spec.headers, params=spec.params,
-                data=spec.data, timeout=self.timeout,
-            )
+            try:
+                response = session.request(
+                    spec.method, spec.url, headers=spec.headers, params=spec.params,
+                    data=spec.data, timeout=self.timeout,
+                )
+            except requests.RequestException as exc:
+                # 把 requests 的异常翻译成契约层的 `TransportError`：
+                # 检测器不许 import requests（ADR-0002 单出口），它只能认契约层的
+                # 失败类型；不翻译的话 `except PROBE_FAILURES` 一个都接不住，
+                # 检测器要么漏兜、要么又退回 `except Exception`。
+                raise TransportError(
+                    f"{spec.method} {spec.url} 发送失败：{type(exc).__name__}"
+                ) from exc
             return self._snapshot(response)
 
     def send_pinned(self, spec: HttpSpec, resolved_ip: str) -> ResponseSnapshot:

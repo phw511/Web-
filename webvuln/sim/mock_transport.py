@@ -1,41 +1,42 @@
-"""模拟传输层（离线，不触网）：按请求参数返回预置响应。
+"""模拟传输层（离线，不触网）：语义站点 + 演示用参数配置。
 
-用途：模拟一个同时存在 SQL 注入与反射型 XSS 的靶标，用于"模拟演示"。
-它不是真实网络接入，不打开任何 socket；EgressGateway 的授权校验照常生效，
-仅最底层 Transport 被替换为预置响应（与测试注入 FakeTransport 同思路）。
+## v1.1.2（健康项 1.2）：从"预置响应"改为"按语义求值"
+
+v1.1.1 的实现按请求参数里的**载荷子串**分支返回预置响应
+（`if XSS_PROBE in joined: 回显` / `elif "' AND '1'='2" in joined: 空结果`）。
+它的问题不是"假"，而是"假得太像真的"：演示里报出来的每个漏洞，都只是这段
+分支代码的镜像——检测器发什么，它就回什么，天然 100% 命中。
+把这种结果写进报告，等于用同一段剧本演了两遍。
+
+现在整份实现下沉到 `webvuln/lab/semantic_site.py`：SQL 真的进 SQLite、
+路径真的过 `posixpath.normpath`、对象真的按主键取。演示因此与
+`lab/target.py` 的真靶场同口径，且仍然完整离线：
+
+- 不打开任何 socket（`SemanticSite` 是进程内的 `Transport`）；
+- 出口层的授权校验照常生效（`EgressGateway` 只替换了最底层的发送实现）。
 """
 from __future__ import annotations
 
-from webvuln.contracts.transport import Transport
-from webvuln.models.schemas import HttpSpec, ResponseSnapshot
-
-# 与检测器/攻击函数共用同一金丝雀常量，保证模拟信号口径一致
-XSS_PROBE = "wvxss7k<svg>"
+from webvuln.lab.semantic_site import SemanticSite
 
 
-class MockTransport(Transport):
-    """根据参数值子串返回 canned 响应，模拟靶标行为。"""
+class MockTransport(SemanticSite):
+    """演示用站点：搜索页同时"查库 + 原样回显关键词"（SQLi + 反射型 XSS）。
 
-    def send(self, spec: HttpSpec) -> ResponseSnapshot:
-        joined = " ".join(spec.params.values())
+    参数语义取自 `lab/target.py` 的默认页，保证"演示口径 = 靶场口径"：
 
-        if XSS_PROBE in joined:
-            # 反射型 XSS：金丝雀原样（尖括号未转义）反射
-            body = f"<div>Your input was echoed: {XSS_PROBE}</div>"
-            status = 200
-        elif "' AND '1'='2" in joined:
-            # SQLi 恒假条件：极短响应（与恒真形成长度差 >20% 信号）
-            body, status = "", 200
-        elif "' AND '1'='1" in joined:
-            # SQLi 恒真条件：长响应
-            body, status = "A" * 600, 200
-        elif "'" in joined:
-            # SQLi 单引号：数据库报错特征（命中 ERROR_KEYWORDS）
-            body, status = "Query failed: mysql syntax error near '' at line 1", 500
-        else:
-            # 基线：正常页面
-            body, status = "Simulated target index page. Hello world!", 200
+    | 参数 | 服务端真的做什么 | 对应漏洞 |
+    |---|---|---|
+    | `q` | 拼进 SQL 查询，并原样回显到页面 | SQLi、反射型 XSS |
+    | `page` | 拼进虚拟根下的文件路径 | LFI |
+    | `id` | 按主键取用户记录、不校验归属 | IDOR |
 
-        return ResponseSnapshot(
-            status_code=status, headers={}, body=body, elapsed_ms=5,
+    演示目标只注册 `q`，因此 `page` / `id` 保持可用但不会被探到——
+    需要演示这两类时，把对应参数加进 `sim/runner.py` 的 `SIM_BASE_PARAMS`。
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            {"q": ("sql", "echo"), "page": "path", "id": "object_ref"},
+            base_url="http://127.0.0.1:8080",
         )

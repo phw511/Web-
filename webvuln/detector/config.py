@@ -13,6 +13,7 @@ from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     CONFIG_EXTRA_PATHS, config_signatures_for, content_verdict, path_signatures_for,
 )
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import FindingCandidate, HttpSpec, VulnType, now_iso, uid
 
 # 探测的静态路径。真值表里对这些路径的负样本必须返回 404 或"200 但不含特征"，
@@ -38,7 +39,7 @@ class ConfigExposureDetector(BaseDetector):
             spec = HttpSpec(url=urljoin(base.url.rstrip("/") + "/", path.lstrip("/")))
             try:
                 resp = gateway.send(spec)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             if resp.status_code != 200:
                 continue

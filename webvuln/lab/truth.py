@@ -59,8 +59,20 @@ TRUTH_ENTRIES = [
 # id/user/doc 等提示词的参数）——否则这条负样本永远不会被探到，TN 是虚的。
 BASE_PARAMS = {"q": "book", "page": "home", "id": "1", "lang": "zh", "doc": "1"}
 
-# 期望指标（用于自检：实测与期望不一致就说明靶场或检测器有回归）
-EXPECTED = {"TP": 5, "FP": 0, "FN": 0, "TN": 10}
+# 期望指标（用于自检：实测与期望不一致就说明靶场或检测器有回归）。
+#
+# v1.1.2（健康项 2.2）：TP/TN 不再手填，改由真值表算出——它们本来就是
+# "正样本条数"与"负样本条数"的算术结果，手填只会在扩容真值集时忘改。
+# FP/FN 保持字面 0 是**设计声明**而非计算值：完美扫描下误报与漏报都应为 0，
+# 一旦靶场或检测器回归，实测值会偏离这两个 0，测试才会变红。若把 0 也"算"出来，
+# 就等于用真值表证明真值表，测试就失去意义了。
+def _expected_from_truth(entries: list[dict]) -> dict[str, int]:
+    positives = sum(1 for entry in entries if entry["is_vulnerable"])
+    negatives = len(entries) - positives
+    return {"TP": positives, "FP": 0, "FN": 0, "TN": negatives}
+
+
+EXPECTED = _expected_from_truth(TRUTH_ENTRIES)
 
 
 def write_truth_file(path: str) -> str:

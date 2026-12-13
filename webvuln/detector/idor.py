@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import differential_verdict
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, VulnType, now_iso, uid,
 )
@@ -77,7 +78,7 @@ class IDORDetector(BaseDetector):
         try:
             baseline = gateway.send(base_a)
             baseline_replay = gateway.send(base_a)
-        except Exception:
+        except PROBE_FAILURES:
             return out
         if baseline.status_code != 200:
             return out
@@ -87,7 +88,7 @@ class IDORDetector(BaseDetector):
             try:
                 other = gateway.send(spec)
                 other_replay = gateway.send(spec)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             if other.status_code != 200:
                 continue
@@ -129,7 +130,7 @@ class IDORDetector(BaseDetector):
         try:
             resp_b = gateway.send(_with_headers(spec, headers_b))
             replay_b = gateway.send(_with_headers(spec, headers_b))
-        except Exception:
+        except PROBE_FAILURES:
             return False, "身份 B 请求失败，双身份对照未完成"
         if resp_b.status_code != 200:
             return False, f"身份 B 读取同一对象返回 {resp_b.status_code}，访问控制生效"

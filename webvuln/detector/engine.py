@@ -1,8 +1,8 @@
 """检测引擎：按类型调度检测器，产出候选。不感知 Agent 与攻击。"""
 from __future__ import annotations
 
-from webvuln.contracts.detector import BaseDetector, DetectorEngineContract
 from webvuln.authz.egress import EgressGateway
+from webvuln.contracts.detector import BaseDetector, DetectorEngineContract
 from webvuln.models.schemas import FindingCandidate, HttpSpec, TargetRegistration
 
 
@@ -10,6 +10,10 @@ class DetectorEngine(DetectorEngineContract):
     def __init__(self, gateway: EgressGateway, detectors: list[BaseDetector]):
         self.gateway = gateway
         self.detectors = detectors
+        # 本次扫描里"检测器自身异常"的记录（健康项 4.3）。
+        # 检测器内部只兜出口/传输失败，其余异常冒到这里统一留痕，
+        # 再做"跳过该检测器、继续其余检测器"的处置。
+        self.faults: list[dict] = []
 
     def run(self, target: TargetRegistration, scan_id: str,
             endpoints: list | None = None) -> list[FindingCandidate]:
@@ -21,6 +25,10 @@ class DetectorEngine(DetectorEngineContract):
 
         v1.1.1：若目标注册了身份 A 的凭证，探测请求统一带上。很多越权/认证
         类问题只有登录后才看得见，匿名探测连入口都进不去。
+
+        v1.1.2（健康项 4.3）：单个检测器抛异常不再等于"这个端点没洞"。
+        异常记进 `self.faults`，由调用方写进证据链——扫描结果因此能区分
+        "测过、没发现"与"没能测"。
         """
         if endpoints:
             specs = [ep.to_spec() for ep in endpoints]
@@ -30,8 +38,20 @@ class DetectorEngine(DetectorEngineContract):
             specs = [spec.model_copy(update={
                 "headers": {**spec.headers, **target.auth_headers_a}
             }) for spec in specs]
+
+        self.faults = []
         out: list[FindingCandidate] = []
         for base in specs:
             for detector in self.detectors:
-                out.extend(detector.detect(self.gateway, target, base, scan_id))
+                try:
+                    out.extend(detector.detect(self.gateway, target, base, scan_id))
+                except Exception as exc:  # noqa: BLE001 — 全仓唯一一处，且必须留痕
+                    # 这里是"宁可记下来也不要静默吞掉"的最后一道：
+                    # 不记的话，检测器写错一个属性名就会永久变成"该参数安全"。
+                    self.faults.append({
+                        "detector": getattr(detector, "name", type(detector).__name__),
+                        "endpoint": base.url,
+                        "parameters": sorted(base.params),
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
         return out

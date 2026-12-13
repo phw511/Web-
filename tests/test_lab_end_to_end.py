@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from webvuln.lab.runner import run_lab_evaluation
-from webvuln.lab.truth import EXPECTED, TRUTH_ENTRIES
+from webvuln.lab.truth import BENCHMARK, EXPECTED, TRUTH_ENTRIES
 
 
 def test_lab_evaluation_matches_ground_truth(tmp_path):
@@ -35,7 +35,9 @@ def test_lab_evaluation_matches_ground_truth(tmp_path):
     assert result["manifest"]["verified"] is True
     report_metrics = result["report"]["metrics"]
     assert report_metrics["FN"] == EXPECTED["FN"] and report_metrics["TN"] == EXPECTED["TN"]
-    assert report_metrics["benchmark"] == "lab"
+    # 健康项 2.3：benchmark 名写死成字符串时，重命名基准（或新增基准）后
+    # 这条断言只会"一直通过"，因为它比的是常量与自己。改为读真值模块的常量。
+    assert report_metrics["benchmark"] == BENCHMARK
 
 
 def test_lab_evaluation_with_crypto_encrypts_and_signs(tmp_path):

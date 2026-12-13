@@ -27,6 +27,7 @@ from webvuln.contracts.verdict import (
     length_ratio,
     timing_verdict,
 )
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -75,7 +76,7 @@ class SQLiDetector(BaseDetector):
             try:
                 probe = self._probe(gateway, base, param, payload)
                 replay = self._probe(gateway, base, param, payload)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             if probe.body != replay.body:
                 continue           # 页面自身不稳定，差异不可信
@@ -95,7 +96,7 @@ class SQLiDetector(BaseDetector):
             try:
                 ctrl = self._probe(gateway, base, param, control)
                 ctrl_replay = self._probe(gateway, base, param, control)
-            except Exception:
+            except PROBE_FAILURES:
                 continue
             if ctrl.body != ctrl_replay.body:
                 continue
@@ -121,7 +122,7 @@ class SQLiDetector(BaseDetector):
             baseline_resp = gateway.send(base)
             baseline = baseline_resp.body
             baseline_replay = gateway.send(base).body
-        except Exception:
+        except PROBE_FAILURES:
             return candidates
         # 动态页面（时间戳/CSRF token）上基线自己都在变，任何"载荷 vs 基线"
         # 的长度差都是噪声。严格重放口径：基线必须先自证稳定。
@@ -156,7 +157,7 @@ class SQLiDetector(BaseDetector):
                         gateway, base, pname, baseline_resp)
                     if extra:
                         signals.append(extra)
-            except Exception:  # 网络错误等：该参数跳过，不误报
+            except PROBE_FAILURES:  # 网络错误等：该参数跳过，不误报
                 continue
 
             if not signals:

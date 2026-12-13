@@ -20,7 +20,11 @@ from webvuln.sim.mock_transport import MockTransport
 
 # 模拟靶标（离线，不解析、不触网；EgressGateway 校验仍走 loopback + allow_private）
 SIM_URL = "http://127.0.0.1:8080"
-SIM_BASE_PARAMS = {"q": "hello"}
+# 关键词必须是站点商品目录里真的存在的词（v1.1.2）。
+# 布尔型注入的判据是"恒真条件 vs 恒假条件的响应长度差"，而它成立的前提是
+# 原关键词本身能查到东西：用一个查不到的词（如 "hello"），恒真与恒假都回
+# 空结果页，长度一模一样——这时候"没确认"是站点的真实表现，不是检测器的错。
+SIM_BASE_PARAMS = {"q": "book"}
 SIM_USER_SUBMIT = "sim-submitter"
 SIM_USER_APPROVE = "sim-approver"   # 双人审批：提交人与审批人分离
 

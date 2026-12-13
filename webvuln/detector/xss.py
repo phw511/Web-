@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import XSS_CANARIES
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -46,7 +47,7 @@ class XSSDetector(BaseDetector):
             for tag, probe, desc in XSS_CANARIES:
                 try:
                     body = self._probe(gateway, base, pname, probe)
-                except Exception:  # 网络错误等：换下一个变体
+                except PROBE_FAILURES:  # 网络错误等：换下一个变体
                     continue
                 idx = body.find(probe)
                 if idx >= 0:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import LFI_PAYLOAD_VARIANTS
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -40,7 +41,7 @@ class LFIDetector(BaseDetector):
                 })
                 try:
                     body = gateway.send(spec).body
-                except Exception:  # 网络错误等：换下一个变体
+                except PROBE_FAILURES:  # 网络错误等：换下一个变体
                     continue
                 hit = next((k for k in OS_INDICATORS if k in body), None)
                 if hit:

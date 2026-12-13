@@ -1,5 +1,106 @@
 # 变更清单
 
+## v1.1.2（2026-12-12）：代码审查问题清单 15 条整改
+
+> 基准：`Web--main (3).zip`（审查清单 15 条：严重 1 / 中等 5 / 低 9）。
+> 实测：`278 passed, 2 xfailed, 0 skipped`（改动前 `232 passed, 1 skipped`）；
+> `lab-eval` 仍为 `TP=5 / FP=0 / FN=0 / TN=10`、`expected_match=true`；
+> `sim-demo` 闭环 `candidates=2 / auto_executed=2`，两条结论均为 CONFIRMED。
+> 命令：`python -m pytest -q`、`python -m webvuln.cli lab-eval --out <dir>`、
+> `python -m webvuln.cli sim-demo --out <dir>`（Python 3.13，Windows）。
+
+这一版不加检测能力，只修"证据可信度"与"代码可维护性"。15 条按组归类如下。
+
+### 一、循环论证（1.1 / 1.2 / 1.3 / 1.4 / 4.4，含唯一"严重"项）
+
+五个测试设施都在按**检测器发出的载荷原文**分支返回预置响应
+（`if "'1'='2" in q`、`if XSS_PROBE in joined`、`if q == XXE_PAYLOAD`）。
+后果是"检测器命中"只证明"它找到了自己刚发出去的字符串"——项目自己在
+`lab/target.py` 里已把该模式写成反面教材，测试层却一直没跟上。
+
+- 新增 `webvuln/lab/semantic_site.py`：按参数声明语义的进程内站点
+  （`sql` / `echo` / `path` / `object_ref` / `ssrf` / `xml` / `shell` /
+  `template` / `jwt_none` / `redirect` / `deserialize`）。SQL 真进 SQLite、
+  路径真过 `posixpath.normpath`、XML 真过 expat 并展开外部实体、模板真算表达式、
+  JWT 真解声明、反序列化走白名单 `Unpickler`。不开 socket、不读本机文件、不随机。
+- `tests/conftest.py` 的 `FakeVulnTransport` → `vulnerable_site()`（1.1）；
+  `sim/mock_transport.py` 的 `MockTransport` → `SemanticSite` 子类（1.2）；
+  `test_detector_judgment.py` 的 13 类 `_Gateway(fn)` 桩 → 语义站点（1.3）；
+  `test_new_vuln_types.py` 的 8 类 `_VulnTransport` → 按参数分配语义的站点（1.4）；
+  `test_evaluation.py` 的指标测试随之建立在语义站点上（4.4，文件未改，容器已换）。
+- **断言一条未改**：断言是规格，被修的是站点模型。语义等价的载荷
+  （`' AND 'a'='a'` 与 `' AND 1=1`、`{{7*7}}` 与 `{{2+3}}`）现在得到相同结论。
+
+### 二、LLM 相关（2.1 / 3.1，外加一处证据链缺陷）
+
+- **2.1 前后端默认值不一致**：后端默认 `api.openai.com/v1` + `gpt-4o-mini`，
+  前端 ApiKey 页 placeholder 却写 DeepSeek——用户照界面填 Key、不填 Base URL，
+  请求会静默发往 OpenAI（Key 与费用流向用户没看到过的厂商）。现统一为
+  `https://api.deepseek.com/v1` + `deepseek-chat`，并新增
+  `tests/test_llm_defaults_align.py`：直接解析 `ApiKey.vue` 的 placeholder 与
+  后端默认值比对，两边再漂移就会红。
+- **3.1 `openai_llm.py` 压缩风格 + 笼统重试**：重写为正常风格（类型注解、
+  文档字符串、统一异常），并按状态码分流：`408/409/425/429/5xx` 与连接层错误
+  可重试且**指数退避**（0.5s / 1s / 2s），其余 4xx 立即抛出并带上响应片段，
+  200 但响应不合协议单独报"响应不合协议"。`max_retries` 语义不变（额外重试次数），
+  构造参数顺序不变（既有装配点按位置传参）。新增 `tests/test_llm_provider.py`（16 条）。
+- 附带修复：`config.load_settings()` 单密钥包装与 `ACTIVE_KEY_ID` 的读取顺序
+  颠倒，两者同时设置时密钥被存到默认键名下 → 证据解密按新 id 找不到钥匙。
+  由 `tests/test_config_env.py::test_single_master_key_uses_effective_active_key_id` 钉住。
+
+### 三、伪逻辑与异常口径（3.2 / 3.3 / 4.3）
+
+- **3.2 `load_settings`**：25 行 × 200 字符的压缩串（`_s(n,d)` / `_i(n,d)`）改为
+  两张"环境变量 → 字段"表 + 两个带解释的取值函数。环境变量语义逐条等价，
+  由 `tests/test_config_env.py`（16 条）固定，含"空串视为未设置""非法整数退回
+  默认值""跨域开关只认显式真值"。
+- **3.3 `egress._resolve_ip`**：`except ValueError: pass` 补注释并说明它是
+  "是不是 IP 字面量"的类型判断，不是吞错。
+- **4.3 检测器 `except Exception: continue`**（6 个文件 13 处）：收窄为
+  `PROBE_FAILURES = (EgressDenied, TransportError)`。检测器自身的编程错误不再
+  被当成"这个参数没发现漏洞"。兜底收敛到 `DetectorEngine` 唯一一处，并把异常
+  记成 `detector_fault` 写进证据链，扫描结果增加 `detector_faults` 计数——
+  "测过没发现"与"没能测"从此可区分。配套：`RequestsTransport` 把
+  `requests.RequestException` 翻译成契约层 `TransportError`（检测器不许
+  import requests，否则这条收窄一个都接不住）。
+
+### 四、测试卫生（4.1 / 4.2 / 2.2 / 2.3 / 2.4 / 1.4 尾巴）
+
+- **4.1** `pytest.skip("S3 不转义…")` 改为参数化排除：转义回显（S1/S2）断言不报，
+  原样回显（S3）另立用例正面断言**必须报**——报告里不再永久挂一条 skip。
+- **4.2** `ScriptedGateway(jitter=True)` 的 `random.randint` 改为语义站点的
+  `dynamic_noise`（按请求序号生成确定性噪声），失败可 100% 重放。
+- **2.2** `EXPECTED = {"TP": 5, "FP": 0, "FN": 0, "TN": 10}` 手填 → `TP/TN`
+  由真值表算出（正/负样本条数），`FP/FN` 保留字面 0 并注明是设计声明；
+  真值集扩容时不再需要手改期望。
+- **2.3** 端到端报告断言里的 `"lab"` 改为读 `truth.BENCHMARK` 常量。
+- **2.4** 离线 DNS 兜底 IP 提为命名常量并可用 `WEBVULN_TEST_PUBLIC_IP` 覆盖，
+  写明"为什么必须是真实公网地址"（`is_private` 会把文档保留段判成内网）。
+- **1.4** `_VulnTransport` 里 `if JWT_NONE_TOKEN and ...` 恒真死代码随桩一起删除，
+  未使用的 `import pytest` 去掉。
+
+### 五、本次**未**修（如实记录）
+
+- **反序列化检测无法确认**：`DeserDetector` 发的是标记串（`wvxss7k__reduce__`），
+  不是合法的 pickle / Java 序列化对象。语义站点如实回 400，因此这类载荷在真实
+  端点上不可能命中——历史命中来自按标记串分支的桩。已在
+  `tests/test_detector_judgment.py`、`tests/test_new_vuln_types.py` 用
+  `xfail(strict=True)` 标注（2 条），并补
+  `test_really_deserializable_payload_is_confirmed` 反证站点模型不是空壳。
+  修法：让检测器构造对应语言的有效序列化对象 + gadget 白名单设计，属独立改造项。
+- **同风格的压缩代码仍在**：`webvuln/agent/cache.py` 与
+  `webvuln/agent/llm_agent.py` 有一模一样的一行式风格（不在本次 15 条内），
+  建议单独一轮清理。
+- **`tests/` 中若干既有未用导入**（`test_agent_context.py` 等）未动，避免扩大 diff。
+
+> 版本号：`Settings.app_version` 由 `1.1.0` 同步为 `1.1.2`（v1.1.1 那次没跟上，
+> 导致证据记录里的"运行版本"与变更清单差了一版）。证据记录带哪个版本，由
+> `test_evidence_manifest` 断言"等于本次运行版本"，不写死具体数字。
+
+> 版本号：`Settings.app_version` 由 `1.1.0` 同步为 `1.1.2`（v1.1.1 那次没跟上，
+> 导致证据记录里的"运行版本"与变更清单差了一版）。证据记录带哪个版本，由
+> `test_evidence_manifest` 断言"等于本次运行版本"，不写死具体数字。
+
 ## v1.1.1（2026-12-10）：可信度修复（D1–D7）
 
 > 基准：`Web--main-v1.1.0.zip`。实测：`232 passed, 1 skipped`（新增 48 个判定

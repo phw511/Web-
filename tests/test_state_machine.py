@@ -1,6 +1,7 @@
 import pytest
 
-from webvuln.models.schemas import CandidateState, ResponseSnapshot
+from webvuln.lab.semantic_site import SemanticSite
+from webvuln.models.schemas import CandidateState
 
 
 def test_full_pipeline_low_risk(container, approved_target):
@@ -22,8 +23,10 @@ def test_full_pipeline_low_risk(container, approved_target):
 
 
 def test_negative_target_rejected(container):
-    from tests.conftest import FakeVulnTransport
-    container.gateway.transport = FakeVulnTransport(vulnerable=False)
+    from tests.conftest import inert_site
+
+    # 语义站点 + 惰性参数：站点真的没有洞，扫描必须零候选（不是桩说"我没洞"）
+    container.gateway.transport = inert_site()
     reg = container.authorizer.submit_target(
         "sub1", "http://safe.example.com", ["/"], {"q": "1"}, "对照站点")
     container.authorizer.approve_target("app1", reg.id, "ok")
@@ -40,22 +43,14 @@ def test_sign_confirmed_conclusion(container, approved_target):
 
 
 def test_sign_inconclusive_forbidden(container):
-    # 用一个只暴露 LFI（中危）、不触发 SQLi/XSS 的传输层：
-    # run_scan 产出 1 个中危候选，按分级策略不自动执行、转人工审批。
-    class LfiOnlyTransport:
-        def send(self, spec):
-            q = spec.params.get("q", "")
-            if "../../../../etc/passwd" in q:
-                return ResponseSnapshot(
-                    status_code=200,
-                    body="root:x:0:0:root:/root:/bin/bash\n"
-                         "www-data:x:33:33::/var/www:/usr/sbin/nologin",
-                )
-            return ResponseSnapshot(status_code=200, body="Welcome. page rendered.")
-
-    container.gateway.transport = LfiOnlyTransport()
+    # 只暴露 LFI（中危）、不触发 SQLi/XSS 的语义站点：`page` 真的当路径拼接，
+    # 其余参数惰性、输出一律转义。run_scan 产出 1 个中危候选，按分级策略
+    # 不自动执行、转人工审批。
+    container.gateway.transport = SemanticSite({"page": "path"},
+                                               base_url="http://lfi.example.com")
     reg = container.authorizer.submit_target(
-        "sub1", "http://lfi.example.com", ["/"], {"q": "home"}, "LFI 靶场")
+        "sub1", "http://lfi.example.com", ["/"], {"page": "home", "q": "book"},
+        "LFI 靶场")
     container.authorizer.approve_target("app1", reg.id, "ok")
     result = container.pipeline.run_scan(reg.id, "sub1")
     assert result["candidates"] == 1

@@ -28,10 +28,18 @@ from webvuln.models.schemas import HttpSpec, ResponseSnapshot
 
 
 def _resolve_ip(host: str) -> str:
+    """主机名 → IP。已是 IP 字面量则原样返回，否则走真实 DNS 解析。
+
+    这里的 `except ValueError` **不是吞错**，而是"是不是 IP 字面量"的类型判断：
+    `ipaddress.ip_address()` 只在这一种情况下抛 ValueError。真正的解析失败
+    由下面的 `getaddrinfo` 转成 `EgressDenied`——出口拒绝发包的原因必须可读，
+    不能让"域名解析不了"表现成"目标不可达"。
+    """
     try:
         ipaddress.ip_address(host)
         return host
     except ValueError:
+        # 非 IP 字面量：继续下面的 DNS 解析分支
         pass
     try:
         infos = socket.getaddrinfo(host, None)

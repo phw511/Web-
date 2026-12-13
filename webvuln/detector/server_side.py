@@ -16,6 +16,7 @@ from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     CMDI_MARKERS, SSRF_MARKERS, XXE_MARKERS, content_verdict,
 )
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -44,7 +45,7 @@ class _SideEffectDetector(BaseDetector):
                 })
                 try:
                     resp = gateway.send(spec)
-                except Exception:
+                except PROBE_FAILURES:
                     continue
                 # 载荷原文/转义形态会先从响应中剔除：`file:///etc/passwd` 这类
                 # 特征词本身就在载荷里，不剔除等于拿载荷自证（D2）。

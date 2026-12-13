@@ -16,6 +16,7 @@ from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     DESER_MARKERS, SSTI_MARKERS, evaluated_verdict,
 )
+from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, TargetRegistration, VulnType, now_iso, uid,
 )
@@ -49,7 +50,7 @@ class _MarkerDetector(BaseDetector):
                 })
                 try:
                     resp = gateway.send(spec)
-                except Exception:
+                except PROBE_FAILURES:
                     continue
                 # 三步判定（剔除回显 → 特征命中 → 上下文仍在）统一在
                 # verdict.evaluated_verdict 里，检测器与攻击函数共用一份。

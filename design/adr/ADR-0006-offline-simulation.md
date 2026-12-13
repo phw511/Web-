@@ -16,13 +16,16 @@
 |---|---|---|---|
 | 另写一份 demo 脚本 | ❌ | ❌ | 两套实现漂移 |
 | Mock 掉 Pipeline | 部分 | ❌ | 编排逻辑没被验证 |
-| **只替换最底层 Transport** | ✅ 全链路 | ✅ 真实证据链 | MockTransport 行为若与真实靶标不同，结论会有偏差 |
+| **只替换最底层 Transport** | ✅ 全链路 | ✅ 真实证据链 | 站点模型（`SemanticSite`）行为若与真实靶标不同，结论会有偏差 |
 
 ## 3. 决策
 
 `sim/` 只做三件事：
 
-1. `MockTransport`：按请求参数返回预置响应（不含 socket，不触网）；
+1. `MockTransport`：`SemanticSite` 的子类，**按参数语义真求值**（SQL 真进 SQLite、
+   路径真过 `normpath`、模板真算表达式），不含 socket、不触网。
+   v1.1.2 修订：此前这里是"按请求参数返回预置响应"，等于让演示结果由桩的
+   分支代码决定（检测器发什么、桩就回什么），属循环论证，已废弃；
 2. `runner.build_pipeline()`：用**真实**的 `Pipeline / RuleAgent / Authorizer / EvidenceStore / Reporter` 组装，
    唯一不同是把 `RequestsTransport` 换成 `MockTransport`，预算换成 `NullBudget`；
 3. `viz`：把同一份 `summary` 数据渲染成 HTML/TXT/MD。

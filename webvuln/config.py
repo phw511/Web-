@@ -1,4 +1,14 @@
-import json, os
+"""运行期配置：数据中心侧的 Settings 与环境变量装配。
+
+这里只放"读环境变量、填默认值"两件事，不含任何业务判断；默认值的选择会影响
+用户看到的第一个界面，所以每个默认值都要和前端提示保持一致（见
+`frontend/src/views/ApiKey.vue`，两边不一致由
+`tests/test_llm_defaults_align.py` 拦截）。
+"""
+from __future__ import annotations
+
+import json
+import os
 from dataclasses import dataclass
 
 # 出厂默认密钥：仅用于"能跑起来看界面"，绝不能进生产。
@@ -12,6 +22,13 @@ INSECURE_JWT_SECRETS = frozenset({
     "",
 })
 
+# LLM 默认接入点。必须与前端 ApiKey 页的 placeholder 一致：
+# 用户按界面提示填了 Key 却没有填 Base URL 时，请求会落到这个地址上，
+# 两边不一致等于让用户的 Key 与费用流向一个他没看到过的厂商。
+DEFAULT_LLM_BASE_URL = "https://api.deepseek.com/v1"
+DEFAULT_LLM_MODEL = "deepseek-chat"
+
+
 @dataclass
 class Settings:
     db_path: str = "data/app.db"
@@ -19,7 +36,7 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.1.0"
+    app_version: str = "1.1.2"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300
@@ -34,9 +51,9 @@ class Settings:
     signing_private_key: str = ""
     signing_public_key: str = ""
     signing_key_id: str = "signing-v1"
-    llm_base_url: str = "https://api.openai.com/v1"
+    llm_base_url: str = DEFAULT_LLM_BASE_URL
     llm_api_key: str = ""
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = DEFAULT_LLM_MODEL
     llm_timeout_seconds: int = 30
     llm_max_retries: int = 1
     llm_cache_ttl_seconds: int = 3600
@@ -57,29 +74,98 @@ class Settings:
                 "  set WEBVULN_JWT_SECRET=<openssl rand -hex 32 的输出>"
             )
 
-def _s(n,d):
-    v=os.environ.get(n); return v if v not in (None,"") else d
-def _i(n,d):
-    try: return int(os.environ.get(n,d))
-    except (TypeError,ValueError): return d
 
-def load_settings():
-    s=Settings(); s.db_path=_s("WEBVULN_DB_PATH",s.db_path); s.evidence_dir=_s("WEBVULN_EVIDENCE_DIR",s.evidence_dir)
-    s.jwt_secret=_s("WEBVULN_JWT_SECRET",s.jwt_secret); s.jwt_ttl_seconds=_i("WEBVULN_JWT_TTL",s.jwt_ttl_seconds)
-    s.http_timeout=_i("WEBVULN_HTTP_TIMEOUT",s.http_timeout); s.app_version=_s("WEBVULN_APP_VERSION",s.app_version)
-    s.agent_mode=_s("WEBVULN_AGENT_MODE",s.agent_mode).lower(); s.llm_rounds_per_target=_i("WEBVULN_LLM_ROUNDS",s.llm_rounds_per_target)
-    s.scan_timeout_seconds=_i("WEBVULN_SCAN_TIMEOUT",s.scan_timeout_seconds); s.max_attack_requests_per_target=_i("WEBVULN_MAX_ATTACK_REQUESTS",s.max_attack_requests_per_target)
-    s.max_concurrency=_i("WEBVULN_MAX_CONCURRENCY",s.max_concurrency)
-    s.discovery_max_pages=_i("WEBVULN_DISCOVERY_MAX_PAGES",s.discovery_max_pages)
-    s.discovery_max_depth=_i("WEBVULN_DISCOVERY_MAX_DEPTH",s.discovery_max_depth)
-    s.discovery_same_origin_only=os.environ.get("WEBVULN_DISCOVERY_CROSS_ORIGIN","").lower() not in ("1","true","yes")
-    s.evidence_master_keys_json=_s("WEBVULN_EVIDENCE_MASTER_KEYS",s.evidence_master_keys_json)
-    single=_s("WEBVULN_EVIDENCE_MASTER_KEY","")
-    if not s.evidence_master_keys_json and single: s.evidence_master_keys_json=json.dumps({s.evidence_active_key_id:single})
-    s.evidence_active_key_id=_s("WEBVULN_EVIDENCE_ACTIVE_KEY_ID",s.evidence_active_key_id)
-    s.signing_private_key=_s("WEBVULN_SIGNING_PRIVATE_KEY",s.signing_private_key); s.signing_public_key=_s("WEBVULN_SIGNING_PUBLIC_KEY",s.signing_public_key)
-    s.signing_key_id=_s("WEBVULN_SIGNING_KEY_ID",s.signing_key_id); s.llm_base_url=_s("WEBVULN_LLM_BASE_URL",s.llm_base_url).rstrip("/")
-    s.llm_api_key=_s("WEBVULN_LLM_API_KEY",s.llm_api_key); s.llm_model=_s("WEBVULN_LLM_MODEL",s.llm_model)
-    s.llm_timeout_seconds=_i("WEBVULN_LLM_TIMEOUT_SECONDS",s.llm_timeout_seconds); s.llm_max_retries=_i("WEBVULN_LLM_MAX_RETRIES",s.llm_max_retries)
-    s.llm_cache_ttl_seconds=_i("WEBVULN_LLM_CACHE_TTL",s.llm_cache_ttl_seconds); s.truth_benchmark=_s("WEBVULN_TRUTH_BENCHMARK",s.truth_benchmark)
-    return s
+# 以下两张表是"环境变量名 → Settings 字段"的唯一事实来源。
+# 增删配置项只改表，不再往 load_settings 里追加一行 200 字符的赋值语句。
+_STR_ENV_FIELDS: tuple[tuple[str, str], ...] = (
+    ("WEBVULN_DB_PATH", "db_path"),
+    ("WEBVULN_EVIDENCE_DIR", "evidence_dir"),
+    ("WEBVULN_JWT_SECRET", "jwt_secret"),
+    ("WEBVULN_APP_VERSION", "app_version"),
+    ("WEBVULN_AGENT_MODE", "agent_mode"),
+    ("WEBVULN_EVIDENCE_MASTER_KEYS", "evidence_master_keys_json"),
+    ("WEBVULN_EVIDENCE_ACTIVE_KEY_ID", "evidence_active_key_id"),
+    ("WEBVULN_SIGNING_PRIVATE_KEY", "signing_private_key"),
+    ("WEBVULN_SIGNING_PUBLIC_KEY", "signing_public_key"),
+    ("WEBVULN_SIGNING_KEY_ID", "signing_key_id"),
+    ("WEBVULN_LLM_BASE_URL", "llm_base_url"),
+    ("WEBVULN_LLM_API_KEY", "llm_api_key"),
+    ("WEBVULN_LLM_MODEL", "llm_model"),
+    ("WEBVULN_TRUTH_BENCHMARK", "truth_benchmark"),
+)
+
+_INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
+    ("WEBVULN_JWT_TTL", "jwt_ttl_seconds"),
+    ("WEBVULN_HTTP_TIMEOUT", "http_timeout"),
+    ("WEBVULN_LLM_ROUNDS", "llm_rounds_per_target"),
+    ("WEBVULN_SCAN_TIMEOUT", "scan_timeout_seconds"),
+    ("WEBVULN_MAX_ATTACK_REQUESTS", "max_attack_requests_per_target"),
+    ("WEBVULN_MAX_CONCURRENCY", "max_concurrency"),
+    ("WEBVULN_DISCOVERY_MAX_PAGES", "discovery_max_pages"),
+    ("WEBVULN_DISCOVERY_MAX_DEPTH", "discovery_max_depth"),
+    ("WEBVULN_LLM_TIMEOUT_SECONDS", "llm_timeout_seconds"),
+    ("WEBVULN_LLM_MAX_RETRIES", "llm_max_retries"),
+    ("WEBVULN_LLM_CACHE_TTL", "llm_cache_ttl_seconds"),
+)
+
+# 允许跨域发现的开关是反语义的（设 true 反而关掉同源限制），单独处理
+_CROSS_ORIGIN_ENV = "WEBVULN_DISCOVERY_CROSS_ORIGIN"
+_CROSS_ORIGIN_TRUTHY = frozenset({"1", "true", "yes"})
+
+
+def _env_str(name: str, default: str) -> str:
+    """读字符串型环境变量；未设置或空串都退回默认值。
+
+    空串视为"未设置"是有意的：容器编排里 `WEBVULN_LLM_MODEL=` 这种写法很常见，
+    让它把默认模型清成空字符串，会把"没配"和"配错了"混成同一种表现。
+    """
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    return value
+
+
+def _env_int(name: str, default: int) -> int:
+    """读整数型环境变量；无法解析时退回默认值而不是让进程起不来。
+
+    进程起不来对运维是可见的，但"某个 int 拼错了导致整个 Web 入口拒绝启动"
+    在生产里通常表现为滚动重启后全线不可用，代价远大于退回默认值。
+    值本身是否合理由调用方（或 `validate_security`）另行判断。
+    """
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def load_settings() -> Settings:
+    """从环境变量装配 Settings：未设置的项保持 dataclass 默认值。"""
+    settings = Settings()
+
+    for env_name, field_name in _STR_ENV_FIELDS:
+        setattr(settings, field_name, _env_str(env_name, getattr(settings, field_name)))
+    for env_name, field_name in _INT_ENV_FIELDS:
+        setattr(settings, field_name, _env_int(env_name, getattr(settings, field_name)))
+
+    # 归一化：Agent 模式比较用得上小写；Base URL 拼 `/chat/completions` 前不能带尾斜杠
+    settings.agent_mode = settings.agent_mode.lower()
+    settings.llm_base_url = settings.llm_base_url.rstrip("/")
+
+    # 同源限制是默认行为，只有显式声明跨域才放开
+    cross_origin = os.environ.get(_CROSS_ORIGIN_ENV, "").lower()
+    settings.discovery_same_origin_only = cross_origin not in _CROSS_ORIGIN_TRUTHY
+
+    # 单密钥是"只配一把钥匙"的简写：包成 JSON 存进多密钥字段，供统一的旋转逻辑读取。
+    # 注意先用**最终生效**的 active_key_id 做键——v1.1.0 此前先包装、后读 id，
+    # 于是 `MASTER_KEY` 与 `ACTIVE_KEY_ID` 同时设置时，密钥会被塞进默认键名下，
+    # 解密时按新 id 找不到钥匙，表现为"证据无法校验"而不是参数错误，极难排查。
+    single_master_key = _env_str("WEBVULN_EVIDENCE_MASTER_KEY", "")
+    if not settings.evidence_master_keys_json and single_master_key:
+        settings.evidence_master_keys_json = json.dumps(
+            {settings.evidence_active_key_id: single_master_key}
+        )
+
+    return settings
