@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS candidates(
   parameter TEXT NOT NULL,
   claim TEXT NOT NULL,
   detector TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  evidence_strength TEXT NOT NULL DEFAULT 'confirmed'   -- v1.1.3：confirmed / conditional
 );
 CREATE TABLE IF NOT EXISTS decisions(
   id TEXT PRIMARY KEY,

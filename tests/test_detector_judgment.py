@@ -234,19 +234,32 @@ def test_ssti_page_with_number_49_only_no_hit():
 
 # ---- 13. 反序列化 ----
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "已知限制（v1.1.2 记录）：DeserDetector 发的是标记串（如 wvxss7k__reduce__），"
-        "不是任何合法序列化格式。真实反序列化端点会直接回「格式错误」，"
-        "因此这类标记载荷在真站点上不可能被确认——历史上这条用例之所以变绿，"
-        "是因为桩按标记串返回了「管理员会话」。要真正确认反序列化，"
-        "检测器需要构造对应语言的有效序列化对象（pickle/Java），属独立改造项。"
-    ),
-)
 def test_deser_known_vulnerable_hit():
+    """v1.1.3：检测器提交合法序列化流，这条不再需要 xfail。
+
+    站点真的调 `pickle.loads` / `unserialize()` / `ObjectInputStream`：合法流
+    被解析（200 + 对象内容），同构损坏流解析失败（500 + 该语言的异常文本）。
+    差分成立 → 命中。而 v1.1.2 的标记载荷在同一个站点上只能得到 400，
+    见下一条。
+    """
     assert _types(_run(DeserDetector(), SemanticSite({"q": "deserialize"}))) == {
         VulnType.DESER}
+
+
+def test_legacy_marker_payload_cannot_be_parsed():
+    """反证：v1.1.2 用的标记串在任何语言的解析器下都不是合法流。
+
+    它得到的 400 是"不认识的格式"，不是"解析失败"——这正是它当年无法在真实
+    端点上确认的原因，也是判定必须走差分的原因。
+    """
+    from webvuln.contracts.verdict import parse_error_hit
+
+    site = SemanticSite({"q": "deserialize"})
+    resp = site.send(HttpSpec(url=site.base_url, params={"q": "wvxss7k__reduce__"}))
+    assert resp.status_code == 400
+    assert "unsupported payload" in resp.body
+    assert parse_error_hit(resp.body, ("unpicklingerror", "error at offset",
+                                       "invalid stream header")) is None
 
 
 def test_deser_safe_page_mentioning_resource_no_hit():

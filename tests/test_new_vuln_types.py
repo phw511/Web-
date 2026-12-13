@@ -22,8 +22,6 @@ XML 文档、shell 命令行和 JWT。
 """
 from __future__ import annotations
 
-import pytest
-
 from webvuln.config import Settings
 from webvuln.container import Container
 from webvuln.lab.semantic_site import SemanticSite
@@ -73,33 +71,19 @@ def test_new_detectors_report_real_vulns(tmp_path):
     for expected in (
         VulnType.SSRF, VulnType.XXE, VulnType.JWT, VulnType.SSTI,
         VulnType.CORS, VulnType.REDIRECT, VulnType.CMDI,
+        # v1.1.3：反序列化改用合法序列化流的差分判定后，这一类也能确认了
+        VulnType.DESER,
     ):
         assert expected.value in types, (
             f"{expected.value} 未报，实到 {types}；请求数={len(transport.requests)}")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "已知限制（v1.1.2 记录）：反序列化检测器发的是标记串（wvxss7k__reduce__），"
-        "不是合法的 pickle / Java 序列化对象，真实反序列化端点只会回「格式错误」。"
-        "语义站点如实返回 400，因此这一类在当前载荷下无法被确认——历史命中"
-        "来自按标记串分支的桩。修法是让检测器构造对应语言的有效序列化对象，"
-        "属独立改造项（需引入序列化构造与 gadget 白名单设计）。"
-    ),
-)
-def test_deser_detector_can_confirm_on_semantic_site(tmp_path):
-    transport = SemanticSite(dict(VULN_PARAMS), cors="reflect")
-    c, reg = _container(tmp_path, transport)
-    assert VulnType.DESER.value in _scanned_types(c, reg)
-
-
 def test_really_deserializable_payload_is_confirmed(tmp_path):
-    """反证：站点模型不是"永远报不出反序列化"的空壳。
+    """站点对"真的能被反序列化的对象"按内容回应（不是见谁都回管理员会话）。
 
-    换成一个**真的**能被反序列化的对象（受限 Unpickler 只认基础类型），
-    站点就会按对象内容返回管理员会话——这与检测器的标记载荷是否"命中"
-    是两件事，正好说明前面的 xfail 是检测器的限制，不是站点模型的缺陷。
+    这条用例原本是 v1.1.2 那段 xfail 的反证。现在检测器自己就发合法流，
+    它变成对站点模型的独立检查：只有对象里真的带 `role=administrator`
+    才会得到管理员会话——判定不再依赖端点无条件回一句话。
     """
     import pickle
 

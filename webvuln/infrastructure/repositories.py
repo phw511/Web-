@@ -63,11 +63,13 @@ class ScanRepository:
     def add_candidate(self, candidate: FindingCandidate) -> None:
         self.db.execute(
             "INSERT INTO candidates(id,scan_id,target_id,vuln_type,endpoint,parameter,"
-            "claim,detector,created_at,endpoint_params) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "claim,detector,created_at,endpoint_params,evidence_strength)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (candidate.id, candidate.scan_id, candidate.target_id,
              candidate.vuln_type.value, candidate.endpoint, candidate.parameter,
              candidate.claim, candidate.detector, candidate.created_at,
-             json.dumps(candidate.endpoint_params, ensure_ascii=False)),
+             json.dumps(candidate.endpoint_params, ensure_ascii=False),
+             candidate.evidence_strength.value),
         )
 
     def get_candidate(self, candidate_id: str) -> Optional[dict]:
@@ -172,7 +174,7 @@ class ConclusionRepository:
         """结论 + 候选字段的宽表；`scan_id` 为空时返回全部。"""
         sql = (
             "SELECT con.*, c.vuln_type, c.endpoint, c.parameter, c.scan_id,"
-            "       c.detector, c.target_id"
+            "       c.detector, c.target_id, c.evidence_strength"
             " FROM conclusions con JOIN candidates c ON c.id=con.candidate_id"
         )
         if scan_id:
@@ -180,8 +182,10 @@ class ConclusionRepository:
                                  (scan_id,))
         else:
             rows = self.db.query(sql + " ORDER BY con.created_at")
-        # 严重度是类型派生值，随行返回，前端不必再自己维护一份映射（D6）
-        return [{**row, "severity": severity_of(row["vuln_type"]).value}
+        # 严重度是类型派生值（带证据强度修正），随行返回，前端不必再自己
+        # 维护一份映射（D6）
+        return [{**row, "severity": severity_of(row["vuln_type"],
+                                                row.get("evidence_strength")).value}
                 for row in rows]
 
     def state_counts(self, scan_id: Optional[str] = None) -> dict[str, int]:
@@ -202,17 +206,19 @@ class ConclusionRepository:
 
     def by_vuln_type(self) -> list[dict]:
         return self.db.query(
-            "SELECT c.vuln_type, con.state, COUNT(*) AS n FROM conclusions con"
+            "SELECT c.vuln_type, con.state, c.evidence_strength, COUNT(*) AS n"
+            " FROM conclusions con"
             " JOIN candidates c ON c.id=con.candidate_id"
-            " GROUP BY c.vuln_type, con.state"
+            " GROUP BY c.vuln_type, con.state, c.evidence_strength"
         )
 
     def by_severity(self) -> list[dict]:
-        """按严重度聚合（D6）。严重度是类型的派生属性，在 Python 侧归并即可，
-        不必为此在候选表里冗余一列——类型改了，严重度自动跟着改。"""
+        """按严重度聚合（D6）。严重度由 `类型 + 证据强度` 派生，在 Python 侧
+        归并即可，不必为此在候选表里冗余一列——类型或强度变了，严重度自动跟着改。"""
         agg: dict[str, dict] = {}
         for row in self.by_vuln_type():
-            sev = severity_of(row["vuln_type"]).value
+            sev = severity_of(row["vuln_type"],
+                              row.get("evidence_strength")).value
             bucket = agg.setdefault(sev, {"severity": sev, "n": 0,
                                           "confirmed": 0, "suspected": 0})
             bucket["n"] += row["n"]

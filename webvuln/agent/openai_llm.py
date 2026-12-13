@@ -25,9 +25,9 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-
-class LLMProviderError(RuntimeError):
-    """LLM 侧的任何失败：未配置、鉴权失败、限流耗尽、网络中断、响应不合协议。"""
+# 错误类型定义在契约层（缓存与编排层都要据此降级），这里重新导出，
+# 让既有的 `from webvuln.agent.openai_llm import LLMProviderError` 继续可用。
+from webvuln.contracts.agent import LLMProviderError  # noqa: F401
 
 
 # 值得重试的 HTTP 状态：限流与瞬时限流/网关类，其余 4xx 重试只会浪费时间

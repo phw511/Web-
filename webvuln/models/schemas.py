@@ -86,13 +86,44 @@ SEVERITY_BY_VULN_TYPE: dict[str, Severity] = {
 SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
 
-def severity_of(vuln_type) -> Severity:
+class EvidenceStrength(str, Enum):
+    """证据强度：区分"行为已确认"与"前置条件已确认、利用链未验证"。
+
+    引入它是因为 `SEVERITY_BY_VULN_TYPE` 那句话不再总成立。反序列化按类型是
+    CRITICAL（可反序列化通常等价 RCE），但通用扫描器能确认的只是"端点在反序列化
+    攻击者可控的字节"——有没有可用 gadget 取决于目标类路径，扫描器无从得知。
+    把这种情况按 CRITICAL 报，等于用漏洞类型的上限冒充本次结论的证据。
+
+    默认 `CONFIRMED`：既有检测器的结论本来都是"行为已确认"，不因为新增这个
+    维度而改变任何历史结论。
+    """
+
+    CONFIRMED = "confirmed"        # 行为本身已确认（如注入使响应产生差异）
+    CONDITIONAL = "conditional"    # 前置条件已确认，利用链/影响未验证
+
+
+# 只登记"利用链未验证时应当降级"的类型。没登记的类型，证据强度不影响严重度
+# ——不能因为新增了这个维度，就顺手把别的类型的结论悄悄改低。
+CONDITIONAL_SEVERITY: dict[str, Severity] = {
+    "deser": Severity.HIGH,
+}
+
+
+def severity_of(vuln_type, evidence_strength=None) -> Severity:
     """按漏洞类型取严重度；未知类型按 MEDIUM 处理并保持可排序。
 
     不抛异常：报告/统计不应因为某个历史类型未登记就整页失败。
+
+    `evidence_strength` 可选：给出 `conditional` 时，对登记在
+    `CONDITIONAL_SEVERITY` 的类型取降级后的严重度。默认（None / confirmed）
+    与历史行为完全一致。
     """
-    key = getattr(vuln_type, "value", vuln_type) or ""
-    return SEVERITY_BY_VULN_TYPE.get(str(key).lower(), Severity.MEDIUM)
+    key = str(getattr(vuln_type, "value", vuln_type) or "").lower()
+    base = SEVERITY_BY_VULN_TYPE.get(key, Severity.MEDIUM)
+    strength = getattr(evidence_strength, "value", evidence_strength)
+    if strength == EvidenceStrength.CONDITIONAL.value:
+        return CONDITIONAL_SEVERITY.get(key, base)
+    return base
 
 
 class EvidenceLevel(str, Enum):
@@ -192,6 +223,9 @@ class FindingCandidate(BaseModel):
     # 旧检测器不填也不影响）。不放完整响应体，避免证据库膨胀。
     response_excerpt: str = ""
     response_status: int | None = None
+    # v1.1.3：证据强度。默认 CONFIRMED 保持既有检测器语义；反序列化检测只能
+    # 确认"端点反序列化了攻击者字节"，故标 CONDITIONAL 并按 high 计严重度。
+    evidence_strength: EvidenceStrength = EvidenceStrength.CONFIRMED
 
 
 class AttackFunctionMeta(BaseModel):

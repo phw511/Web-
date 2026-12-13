@@ -48,12 +48,15 @@ def _unmeasured() -> dict:
 def severity_distribution(findings: list[dict]) -> dict[str, int]:
     """按严重度统计候选数（D6 的环形图数据源）。
 
-    严重度由漏洞类型决定（`schemas.severity_of`），与结论状态解耦：一个
-    "证据不足"的 SQLi 仍然是有可能很严重的洞，不能因为没验成就当低危。
+    严重度由漏洞类型（以及证据强度）决定（`schemas.severity_of`），与结论状态解耦：
+    一个"证据不足"的 SQLi 仍然是有可能很严重的洞，不能因为没验成就当低危。
+    反过来，只确认到"端点会反序列化攻击者字节"的反序列化按 high 计，因为
+    按类型给 critical 等于用漏洞类型的上限冒充本次结论的证据。
     """
     dist = {"critical": 0, "high": 0, "medium": 0, "low": 0}
     for row in findings:
-        dist[severity_of(row.get("vuln_type")).value] += 1
+        dist[severity_of(row.get("vuln_type"),
+                         row.get("evidence_strength")).value] += 1
     return dist
 
 
@@ -74,7 +77,8 @@ class ReporterService(Reporter):
         # 严重度在这里补进每条 finding：前端表格要按严重度筛选/排序，
         # 由后端统一算一次，避免前端另存一份类型→严重度的表（D6）。
         for row in findings:
-            row["severity"] = severity_of(row.get("vuln_type")).value
+            row["severity"] = severity_of(row.get("vuln_type"),
+                                          row.get("evidence_strength")).value
 
         state_counts: dict[str, int] = {}
         for row in findings:
@@ -174,7 +178,7 @@ class ReporterService(Reporter):
         for row in data["findings"]:
             lines.append(
                 f"| {row['id']} | {row['vuln_type']} | "
-                f"{severity_of(row.get('vuln_type')).value} | "
+                f"{severity_of(row.get('vuln_type'), row.get('evidence_strength')).value} | "
                 f"{row['parameter']} | {row['state'] or 'PENDING'} | "
                 f"{row['evidence_level'] or '-'} | {row['signed_by'] or '-'} |"
             )
@@ -187,7 +191,8 @@ class ReporterService(Reporter):
             "<tr><td>{id}</td><td>{vt}</td><td>{sv}</td><td>{p}</td>"
             "<td>{s}</td><td>{e}</td><td>{sg}</td></tr>".format(
                 id=html.escape(row["id"]), vt=row["vuln_type"],
-                sv=severity_of(row.get("vuln_type")).value,
+                sv=severity_of(row.get("vuln_type"),
+                               row.get("evidence_strength")).value,
                 p=html.escape(row["parameter"]), s=row["state"] or "PENDING",
                 e=row["evidence_level"] or "-",
                 sg=html.escape(row["signed_by"] or "-"),

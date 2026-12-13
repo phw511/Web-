@@ -36,7 +36,7 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.1.2"
+    app_version: str = "1.1.3"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300

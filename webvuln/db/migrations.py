@@ -8,10 +8,14 @@ v3：补 `llm_config` 表（v1.1.0）。
 v4：候选表补 `endpoint_params`（v1.1.1）。发现层给出的参数快照必须落库，
     否则攻击阶段只能退回"目标注册时的根地址"，子页面上的漏洞必然漏报（D1）。
     同时目标表补 `auth_headers_a/b`，供 IDOR 双身份对照（D3）。
+v5：候选表补 `evidence_strength`（v1.1.3）。反序列化只能确认"端点会反序列化
+    攻击者可控的字节"，不能确认可用 gadget，证据强度必须随候选落库——否则
+    报告与统计只能按类型给 CRITICAL，等于用漏洞类型的上限冒充本次结论的证据。
+    默认 `confirmed`，对历史数据与既有检测器语义不变。
 """
 import sqlite3
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def cols(c, t):
@@ -67,4 +71,6 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT 
         add(c, "candidates", "endpoint_params", "TEXT NOT NULL DEFAULT '{}'")
         add(c, "targets", "auth_headers_a", "TEXT NOT NULL DEFAULT '{}'")
         add(c, "targets", "auth_headers_b", "TEXT NOT NULL DEFAULT '{}'")
+    if v < 5:
+        add(c, "candidates", "evidence_strength", "TEXT NOT NULL DEFAULT 'confirmed'")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

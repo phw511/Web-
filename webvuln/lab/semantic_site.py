@@ -40,10 +40,8 @@ import ast
 import base64
 import binascii
 import html
-import io
 import json
 import operator
-import pickle
 import re
 import shlex
 import xml.parsers.expat
@@ -52,6 +50,7 @@ from typing import Callable, Optional
 from urllib.parse import parse_qs, quote, urlparse
 
 from webvuln.contracts.transport import Transport
+from webvuln.lab import deser_parsers
 from webvuln.models.schemas import HttpSpec, ResponseSnapshot
 
 # 与 `lab/target.py` 共用同一套数据与判据，避免"两个靶场两套事实"
@@ -306,44 +305,44 @@ def _handle_redirect(value: str, site: "SemanticSite") -> Optional[Handled]:
     return Handled(302, "", {"Location": value})
 
 
-class _RestrictedUnpickler(pickle.Unpickler):
-    """只允许基础类型的反序列化器：任何 `GLOBAL`/`REDUCE` gadget 一律拒绝。"""
-
-    SAFE_BUILTINS = frozenset({"dict", "list", "tuple", "set", "int", "str", "bytes"})
-
-    def find_class(self, module, name):  # noqa: ANN001
-        if module == "builtins" and name in self.SAFE_BUILTINS:
-            return super().find_class(module, name)
-        raise pickle.UnpicklingError(f"拒绝反序列化全局对象 {module}.{name}")
+_DESER_LOADERS = {
+    "python-pickle": lambda wire: deser_parsers.load_pickle(wire.encode("latin-1")),
+    "php-serialize": deser_parsers.load_php,
+    "java-serialization": lambda wire: deser_parsers.load_java(
+        base64.b64decode(wire, validate=True)),
+}
 
 
 def _handle_deserialize(value: str, site: "SemanticSite") -> Optional[Handled]:
-    """真的反序列化：只有合法序列化格式才会被解析，解析后按对象内容回显。
+    """真的反序列化：按格式签名选解析器，解析成功回对象内容，失败回该语言的异常。
 
-    这一条特意做成"真解析"：检测器现在发的是标记串（`wvxss7k__reduce__`），
-    真解析器会直接报格式错误——也就是说**这类标记载荷在真实端点上不可能
-    被确认**。这个事实由 `tests/test_detector_judgment.py` 里标注的已知限制记录，
-    而不是靠桩返回"管理员会话"来掩盖。
+    这里必须"真解析"，而且必须"真报错"：
+
+    - 只有真解析，才能让 `contracts/deser.py` 那对「合法流 / 同构损坏流」载荷
+      产生可比较的差别（合法流被解析 vs 损坏流解析失败）；
+    - 只有真报错，损坏流的失败才是"该语言解析器的失败"，而不是站点自己编的
+      一句 `bad request`——后者的失败与载荷无关，任何载荷都能触发，等于没判据。
+
+    解析器的异常文本与真实运行时对齐（`UnpicklingError: invalid load key` /
+    `unserialize(): Error at offset N of M` / `StreamCorruptedException: invalid
+    stream header`），异常都由 `lab/deser_parsers.py` 里那三个受限实现抛出。
+
+    解析失败回 500：真实服务端遇到未捕获的反序列化异常通常就是 500（有的框架
+    捕获后回 200 + 警告文案，两种形态判定侧都覆盖：状态码或异常文本任一命中
+    即视为"损坏流被拒"）。
     """
-    candidates = [value]
+    language = deser_parsers.sniff(value)
+    if language is None:
+        return Handled(400, "<pre>deserialization failed: unsupported payload</pre>")
     try:
-        candidates.append(base64.b64decode(value, validate=True).decode("latin-1"))
-    except (binascii.Error, ValueError):
-        pass
+        obj = _DESER_LOADERS[language](value)
+    except Exception as exc:                     # 解析失败 = 该语言的真实异常
+        return Handled(500, f"<pre>{html.escape(str(exc))}</pre>")
 
-    for raw in candidates:
-        stream = raw.encode("latin-1", errors="replace")
-        try:
-            obj = _RestrictedUnpickler(io.BytesIO(stream)).load()
-        except Exception:        # 反序列化失败：真实服务端通常回 400/500
-            continue
-        role = ""
-        if isinstance(obj, dict):
-            role = str(obj.get("role") or "")
-        if role.lower() in ("admin", "administrator"):
-            return Handled(200, "<pre>administrator session granted</pre>")
-        return Handled(200, f"<pre>deserialized: {obj!r}</pre>")
-    return Handled(400, "<pre>deserialization failed: unsupported payload</pre>")
+    role = str(obj.get("role") or "") if isinstance(obj, dict) else ""
+    if role.lower() in ("admin", "administrator"):
+        return Handled(200, "<pre>administrator session granted</pre>")
+    return Handled(200, f"<pre>deserialized: {obj!r}</pre>")
 
 
 Handler = Callable[[str, "SemanticSite"], Optional[Handled]]

@@ -1,5 +1,79 @@
 # 变更清单
 
+## v1.1.3（2026-12-12）：反序列化改造 + 证据强度 + 缓存重写
+
+> 基准：`Web--main-v1.1.2.zip`。实测：`318 passed, 0 skipped, 0 xfailed`
+> （v1.1.2 为 `278 passed, 2 xfailed`；两条 xfail 都是这次真正修掉后转正的，
+> 没有改断言凑绿）。`lab-eval` 仍为 `TP=5 / FP=0 / FN=0 / TN=10`，
+> `sim-demo` 两条结论仍为 CONFIRMED。
+> Java 序列化常量可用 `python scripts/gen_java_deser.py --check` 复验
+> （需 JDK，脚本会用 `ObjectOutputStream` 重新生成并回环验证）。
+
+### 一、反序列化：从"标记串"到"合法流 + 差分"
+
+v1.1.2 在这里留了两条 `xfail`，原因是 `DeserDetector` 发的
+`wvxss7k__reduce__` 不是任何语言的合法序列化格式，真实端点只会回「格式错误」。
+这次把根因修掉，而不是继续标注：
+
+- 新增 `webvuln/contracts/deser.py`：三种语言各一对载荷，**只差一处结构损坏**。
+
+  | 语言 | 合法流 | 损坏变体 | 解析器的真实反应 |
+  |---|---|---|---|
+  | Python pickle（协议 0） | 只含字符串的 dict | 结尾 STOP 换成非法操作码 | `UnpicklingError: invalid load key` |
+  | PHP serialize | `stdClass` + 一个属性 | 字符串声明长度 8→9 | `unserialize(): Error at offset ...` |
+  | Java 序列化 | `java.util.HashMap` | 流魔数 `ACED0005`→`ACED0004` | `StreamCorruptedException: invalid stream header` |
+
+  三对的线上形态都是 ASCII（pickle 用协议 0 文本协议、PHP 本来就是文本、
+  Java 走 base64），长度逐对相同——排除"响应差异来自载荷长度差"这种无关解释。
+- 新增 `verdict.deserialization_verdict`：合法流被解析 **且** 损坏流被拒才算命中，
+  且必须重放逐字节一致。配套 `parse_error_hit` 只认解析器自己的异常短语，
+  不收 `error` / `invalid` 这类泛化词（正常页面的表单校验里遍地都是）。
+- 检测器与攻击函数改为调用同一个 `contracts/deser.probe_streams`（两阶段：
+  先判定、命中后补重放），两边不再各写一份判据。
+- **不构造 gadget**：`assert_data_only()` 在构造期递归校验对象图，只允许
+  `SAFE_TYPES`（dict/list/str/int…）；站点侧 `_RestrictedUnpickler` 是同一约束的
+  另一端。所以"检测器能不能 RCE"不再是赌注。
+- 站点侧 `lab/deser_parsers.py` 新增三个受限解析器（严格 PHP 子集、Java 流子集、
+  pickle 限制型），解析失败抛各自语言的真实异常文本。没有这三个"真报错"，
+  损坏流的失败就只是站点自己编的一句 `bad request`，与载荷无关，判据不成立。
+
+### 二、证据强度：不拿类型上限冒充本次证据
+
+反序列化按类型是 CRITICAL（可反序列化通常等价 RCE），但通用扫描器能确认的只是
+"端点在反序列化攻击者可控的字节"，有没有可用 gadget 取决于目标类路径。
+
+- `schemas.EvidenceStrength`（`confirmed` / `conditional`）+ `FindingCandidate.evidence_strength`
+  （默认 `confirmed`，既有检测器语义不变）；迁移 v5 落库。
+- `severity_of(vuln_type, evidence_strength)`：只对登记在 `CONDITIONAL_SEVERITY`
+  的类型降级（目前仅 `deser → HIGH`）。没登记的类型不因为新增这个维度被顺手改低。
+- 仓储 `list` / `by_vuln_type` / `by_severity` 与报告（Markdown、HTML、严重度分布）
+  全部按"类型 + 证据强度"取值，统计不再把这类候选计入 critical。
+
+### 三、`agent/cache.py` 重写
+
+一行式压缩（27 行、最长行 265 字符）展开为与 `llm_agent.py` 同风格的可读实现，
+并把"吞掉所有异常"改成有口径的降级：
+
+- 键的计算、TTL、`hits` 计数、`INSERT OR REPLACE` 语义逐条保持不变；
+- 捕获收窄为 `(AgentDecisionError, LLMProviderError)` → 规则兜底；
+- 其它未预期异常仍兜底（保持"LLM 永不阻断扫描"），但**标记为"未预期异常"**——
+  这类异常意味着代码缺陷，无声吞掉会让"模型从不失败"成为假象；
+- 降级原因写进 `AttackDecision.reason`，随决策落库、进报告，"为什么是规则给的"可查；
+- 兜底结果**不写缓存**：缓存它等于把一次故障固定成 TTL 内的默认答案；
+- `LLMProviderError` 上移到 `contracts/agent.py`（缓存层要据此降级，但不该依赖
+  某个具体厂商适配器），`openai_llm` 保留同名导入。
+
+### 四、已知限制（如实记录）
+
+- **gadget 未验证**：结论止步于"端点反序列化攻击者字节"。要确认可利用性需要
+  目标类路径上的具体类，通用扫描器无从得知；这也与本项目"探测不执行代码"的原则冲突。
+- **Java 流子集**：站点侧解析器只支持单对象流（`TC_OBJECT/CLASSDESC/STRING/
+  BLOCKDATA/ENDBLOCKDATA`），共享类描述符（`TC_REFERENCE`）会如实报"不支持"，
+  而不是猜描述符继续读。探测载荷都是单对象，不影响判定。
+- **缓存键含候选 id 与 created_at**：同一条候选被重复决策时命中，跨扫描不可复用
+  （证据上下文已经变了）。这是 v1.1.2 就有的语义，本次不改，避免顺手改变命中率。
+- `tests/` 中若干既有未用导入（`test_agent_context.py` 等）仍未动。
+
 ## v1.1.2（2026-12-12）：代码审查问题清单 15 条整改
 
 > 基准：`Web--main (3).zip`（审查清单 15 条：严重 1 / 中等 5 / 低 9）。
@@ -92,10 +166,6 @@
   `webvuln/agent/llm_agent.py` 有一模一样的一行式风格（不在本次 15 条内），
   建议单独一轮清理。
 - **`tests/` 中若干既有未用导入**（`test_agent_context.py` 等）未动，避免扩大 diff。
-
-> 版本号：`Settings.app_version` 由 `1.1.0` 同步为 `1.1.2`（v1.1.1 那次没跟上，
-> 导致证据记录里的"运行版本"与变更清单差了一版）。证据记录带哪个版本，由
-> `test_evidence_manifest` 断言"等于本次运行版本"，不写死具体数字。
 
 > 版本号：`Settings.app_version` 由 `1.1.0` 同步为 `1.1.2`（v1.1.1 那次没跟上，
 > 导致证据记录里的"运行版本"与变更清单差了一版）。证据记录带哪个版本，由

@@ -8,7 +8,15 @@ from webvuln.models.schemas import AttackDecision, FindingCandidate
 
 
 class AgentDecisionError(Exception):
-    pass
+    """Agent 拒绝决策：LLM 输出不合规、选了白名单外的函数、或输出无法解析。"""
+
+
+class LLMProviderError(RuntimeError):
+    """LLM 服务侧的任何失败：未配置、鉴权失败、限流耗尽、网络中断、响应不合协议。
+
+    放在契约层而不是某个适配器里，是因为"模型服务挂了"这件事与厂商无关：
+    缓存层要在它发生时降级为规则决策，却不该为此依赖某个具体适配器模块。
+    """
 
 
 class DecisionContext:

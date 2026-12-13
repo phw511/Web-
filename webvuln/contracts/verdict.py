@@ -220,6 +220,114 @@ def evaluated_verdict(
     return content_verdict(body, markers, label=label, echoed=(payload,))
 
 
+@dataclass(frozen=True)
+class DeserVerdict:
+    """反序列化判定结果。
+
+    `parsed` / `rejected` / `content_echoed` 三个中间结论都返回，是为了让
+    claim 能如实写出"凭什么"——只给一个 matched 布尔值时，复核者无法区分
+    "合法流被解析了"与"损坏流恰好也被拒"，而这两件事的证据力完全不同。
+    """
+
+    matched: bool
+    reason: str
+    parsed: bool = False
+    rejected: bool = False
+    content_echoed: bool = False
+
+
+def parse_error_hit(body: str, signatures: Sequence[str]) -> str | None:
+    """响应里是否出现"反序列化器自己报的错"；命中则返回命中的特征。
+
+    只匹配解析器异常，不匹配 `error` / `invalid` / `exception` 这类泛化词：
+    正常页面的表单校验、参数提示里到处都是，拿它们当证据等于把"页面有错误
+    提示"判成"端点反序列化了我的字节"。
+    """
+    lowered = _normalized(body).lower()
+    for signature in signatures:
+        if signature.lower() in lowered:
+            return signature
+    return None
+
+
+def deserialization_verdict(
+    *,
+    language: str,
+    valid_status: int,
+    valid_body: str,
+    corrupt_status: int,
+    corrupt_body: str,
+    parse_errors: Sequence[str],
+    valid_replay: tuple[int, str] | None = None,
+    corrupt_replay: tuple[int, str] | None = None,
+    echoed: Sequence[str] = (),
+    sentinel: str = "",
+    label: str = "反序列化响应",
+) -> DeserVerdict:
+    """差分判定：合法流被解析、同构损坏流被拒。
+
+    为什么是差分而不是特征匹配：特征匹配只能证明"响应里有某个词"，而这个词
+    可能来自回显、页脚、错误页模板。这里比较的是同一端点对**一对只差一处
+    结构损坏**的载荷的反应——只有真的把字节交给反序列化器，才会出现
+    "合法流正常处理、损坏流解析报错"这个差别。
+
+    复验与别处同规格：两次发送必须给出同样的状态码与响应体，否则页面本身在变，
+    任何差异都不能当证据（宁可漏报）。
+
+    返回的 `content_echoed` 是加强证据，不是必要条件：对象里的哨兵只在
+    **合法流被解析之后**才可能出现在响应里，所以要求它出现在合法流响应、
+    不出现在损坏流响应。回显型端点会把两个载荷原样打印（哨兵两边都有），
+    因此不会因为"回显"被当成"解析"。
+    """
+    if valid_replay is not None and valid_replay != (valid_status, valid_body):
+        return DeserVerdict(
+            False,
+            f"{label}不稳定：合法流重放结果不一致（{valid_status} → {valid_replay[0]}），"
+            "该端点含动态内容，差异不可作为证据",
+        )
+    if corrupt_replay is not None and corrupt_replay != (corrupt_status, corrupt_body):
+        return DeserVerdict(
+            False,
+            f"{label}不稳定：损坏流重放结果不一致（{corrupt_status} → {corrupt_replay[0]}），"
+            "该端点含动态内容，差异不可作为证据",
+        )
+
+    valid_error = parse_error_hit(valid_body, parse_errors)
+    parsed = valid_status < 400 and valid_error is None
+
+    corrupt_error = parse_error_hit(corrupt_body, parse_errors)
+    rejected = corrupt_status >= 400 or corrupt_error is not None
+
+    content_echoed = bool(sentinel) and (
+        sentinel in residual_text(valid_body, echoed)
+        and sentinel not in residual_text(corrupt_body, echoed)
+    )
+
+    shape = (
+        f"{language}：合法流 {valid_status}/{len(valid_body)} 字节，"
+        f"损坏流 {corrupt_status}/{len(corrupt_body)} 字节"
+    )
+    if parsed and rejected:
+        detail = (f"损坏流解析失败（{corrupt_error}）" if corrupt_error
+                  else f"损坏流被拒（HTTP {corrupt_status}）")
+        extra = "，且对象内容回显到响应（解析后取值）" if content_echoed else ""
+        return DeserVerdict(
+            True,
+            f"{shape}；合法流被解析，{detail}{extra}——端点确实在反序列化攻击者可控的字节",
+            parsed=True, rejected=True, content_echoed=content_echoed,
+        )
+    if not parsed:
+        why = (f"合法流也被判解析失败（{valid_error}）" if valid_error
+               else f"合法流返回 HTTP {valid_status}，未被正常处理")
+        return DeserVerdict(False, f"{shape}；{why}，无法证明端点在反序列化", rejected=rejected)
+    return DeserVerdict(
+        False,
+        f"{shape}；合法流被解析但损坏流同样被接受（无解析错误、HTTP {corrupt_status}），"
+        "端点没有按序列化格式校验输入，差异不成立",
+        parsed=True,
+    )
+
+
 def timing_verdict(
     baseline_ms: int,
     probe_ms: int,
@@ -320,9 +428,10 @@ REDIRECT_MARKERS = ("location:",)
 # 空格形态一并接受：模板里 `{{ q }}` 与相邻文本之间可能插入空白。
 SSTI_EVALUATED = "wvxss7k49"
 SSTI_MARKERS = (SSTI_EVALUATED, "wvxss7k 49")
-# 反序列化的取值必须排除 `rce` 这类子串——`resource`/`source`/`force` 里都有，
-# 正常页面遍地都是，把它当特征就是在制造误报。
-DESER_MARKERS = ("administrator", "admin session", "admin_role")
+# 反序列化不再用"响应里出现 administrator"这类特征词判定（v1.1.3）。
+# 那个判据的两个毛病：`administrator` 可能出现在任何说明页/文档页上；而真正的
+# 判据应当来自"合法流被解析、同构损坏流被拒"的差分。见 `deserialization_verdict`
+# 与 `contracts/deser.py`。
 
 
 def path_signatures_for(url: str) -> tuple[str, ...]:
