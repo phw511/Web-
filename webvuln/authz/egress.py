@@ -22,6 +22,7 @@ from urllib.parse import unquote, urlparse
 
 from webvuln.contracts.authz import EgressDenied
 from webvuln.contracts.budget import BudgetGuardContract
+from webvuln.contracts.netpolicy import is_restricted_ip
 from webvuln.contracts.transport import Transport
 from webvuln.db.database import Database
 from webvuln.models.schemas import HttpSpec, ResponseSnapshot
@@ -46,14 +47,6 @@ def _resolve_ip(host: str) -> str:
     except socket.gaierror as e:
         raise EgressDenied(f"无法解析目标主机: {host}") from e
     return infos[0][4][0]
-
-
-def is_restricted_ip(ip: str) -> bool:
-    addr = ipaddress.ip_address(ip)
-    return (
-        addr.is_private or addr.is_loopback or addr.is_link_local
-        or addr.is_reserved or addr.is_multicast
-    )
 
 
 def _decode_path(raw: str, rounds: int = 3) -> str:

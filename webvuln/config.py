@@ -17,6 +17,9 @@ from dataclasses import dataclass
 INSECURE_JWT_SECRETS = frozenset({
     "change-me-in-production",
     "change-me",
+    "please-change-me",
+    "please-change-me-in-production",
+    "changeme",
     "secret",
     "dev",
     "",
@@ -36,7 +39,7 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.1.3"
+    app_version: str = "1.1.4"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300
@@ -58,6 +61,14 @@ class Settings:
     llm_max_retries: int = 1
     llm_cache_ttl_seconds: int = 3600
     truth_benchmark: str = "dvwa"
+    # 登录防爆破（v1.1.4）：窗口内失败达到上限即锁定，审计记录落 login_attempts 表
+    login_max_failures: int = 5
+    login_lockout_seconds: int = 900
+    login_failure_window_seconds: int = 900
+    # CORS 白名单：逗号分隔的 origin；空串表示不启用跨域（前端经同源代理访问）
+    cors_origins: str = ""
+    # Web 接口文档默认关闭：/docs 与 /openapi.json 会把全部接口与结构暴露给未鉴权访问
+    web_docs_enabled: bool = False
 
     def validate_security(self) -> None:
         """装配期安全自检：宁可启动失败，也不要带着可伪造的令牌跑起来。
@@ -72,6 +83,25 @@ class Settings:
                 "该密钥用于签发登录令牌，使用默认值等于允许任何人伪造管理员身份、"
                 "绕过双人审批。请设置一个随机长字符串后再启动，例如：\n"
                 "  set WEBVULN_JWT_SECRET=<openssl rand -hex 32 的输出>"
+            )
+
+    def validate_protection(self) -> None:
+        """Web 入口的 fail-closed 自检（v1.1.4）：证据加密与结论签名必须显式配置。
+
+        此前默认部署下两项增强能力静默关闭、界面照常提供"签署"，README 却按
+        `--with-crypto` 的数字宣传"已加密+已签名"。按项目自己的约定
+        （code-style §8：安全相关的默认值必须让服务起不来），Web 入口在缺少
+        证据主密钥或签名私钥时直接拒绝启动，而不是退回明文落盘与空签名。
+        """
+        if not (self.evidence_master_keys_json or "").strip():
+            raise ValueError(
+                "WEBVULN_EVIDENCE_MASTER_KEYS 未配置：证据加密不会静默关闭，"
+                "Web 入口拒绝启动。请设置证据主密钥（如 python scripts/gen_keys.py 生成）"
+            )
+        if not (self.signing_private_key or "").strip():
+            raise ValueError(
+                "WEBVULN_SIGNING_PRIVATE_KEY 未配置：结论签名无法启用，"
+                "Web 入口拒绝启动。请设置 Ed25519 签名私钥（如 python scripts/gen_keys.py 生成）"
             )
 
 
@@ -92,6 +122,7 @@ _STR_ENV_FIELDS: tuple[tuple[str, str], ...] = (
     ("WEBVULN_LLM_API_KEY", "llm_api_key"),
     ("WEBVULN_LLM_MODEL", "llm_model"),
     ("WEBVULN_TRUTH_BENCHMARK", "truth_benchmark"),
+    ("WEBVULN_CORS_ORIGINS", "cors_origins"),
 )
 
 _INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
@@ -106,10 +137,14 @@ _INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
     ("WEBVULN_LLM_TIMEOUT_SECONDS", "llm_timeout_seconds"),
     ("WEBVULN_LLM_MAX_RETRIES", "llm_max_retries"),
     ("WEBVULN_LLM_CACHE_TTL", "llm_cache_ttl_seconds"),
+    ("WEBVULN_LOGIN_MAX_FAILURES", "login_max_failures"),
+    ("WEBVULN_LOGIN_LOCKOUT_SECONDS", "login_lockout_seconds"),
+    ("WEBVULN_LOGIN_WINDOW_SECONDS", "login_failure_window_seconds"),
 )
 
 # 允许跨域发现的开关是反语义的（设 true 反而关掉同源限制），单独处理
 _CROSS_ORIGIN_ENV = "WEBVULN_DISCOVERY_CROSS_ORIGIN"
+_WEB_DOCS_ENV = "WEBVULN_WEB_DOCS"
 _CROSS_ORIGIN_TRUTHY = frozenset({"1", "true", "yes"})
 
 
@@ -157,6 +192,10 @@ def load_settings() -> Settings:
     # 同源限制是默认行为，只有显式声明跨域才放开
     cross_origin = os.environ.get(_CROSS_ORIGIN_ENV, "").lower()
     settings.discovery_same_origin_only = cross_origin not in _CROSS_ORIGIN_TRUTHY
+    # 接口文档默认关闭，只在显式声明时开放（属于暴露面，不是默认便利）
+    settings.web_docs_enabled = (
+        os.environ.get(_WEB_DOCS_ENV, "").lower() in _CROSS_ORIGIN_TRUTHY
+    )
 
     # 单密钥是"只配一把钥匙"的简写：包成 JSON 存进多密钥字段，供统一的旋转逻辑读取。
     # 注意先用**最终生效**的 active_key_id 做键——v1.1.0 此前先包装、后读 id，

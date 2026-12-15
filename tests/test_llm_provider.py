@@ -62,7 +62,7 @@ def _status(code: int, detail: str = "nope") -> urllib.error.HTTPError:
 
 
 def test_successful_response_returns_content(monkeypatch):
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _ok("诊断结论"))
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", lambda *a, **k: _ok("诊断结论"))
     assert _llm().complete("prompt") == "诊断结论"
 
 
@@ -80,7 +80,7 @@ def test_client_errors_are_not_retried(monkeypatch, code):
         raise _status(code, "invalid api key")
 
     slept: list[float] = []
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=3, sleeper=slept.append)
 
@@ -103,7 +103,7 @@ def test_server_error_is_retried_then_succeeds(monkeypatch):
         return _ok("重试后成功")
 
     slept: list[float] = []
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=2, sleeper=slept.append)
 
@@ -119,7 +119,7 @@ def test_rate_limit_is_retryable(monkeypatch):
         calls.append(1)
         raise _status(429, "rate limited")
 
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=1,
                               sleeper=lambda seconds: None)
@@ -136,7 +136,7 @@ def test_backoff_grows_exponentially(monkeypatch):
     def _fake(*args, **kwargs):
         raise _status(500, "boom")
 
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=3, sleeper=slept.append)
     with pytest.raises(LLMProviderError):
@@ -152,7 +152,7 @@ def test_connection_error_is_retried(monkeypatch):
         calls.append(1)
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=1,
                               sleeper=lambda seconds: None)
@@ -176,7 +176,7 @@ def test_malformed_success_body_is_reported_as_protocol_error(monkeypatch, body)
         calls.append(1)
         return _Response(body)
 
-    monkeypatch.setattr("urllib.request.urlopen", _fake)
+    monkeypatch.setattr("webvuln.agent.openai_llm._open_no_redirect", _fake)
     llm = OpenAICompatibleLLM("https://api.deepseek.com/v1", "sk-test",
                               "deepseek-chat", max_retries=2,
                               sleeper=lambda seconds: None)

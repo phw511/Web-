@@ -12,10 +12,17 @@ v5：候选表补 `evidence_strength`（v1.1.3）。反序列化只能确认"端
     攻击者可控的字节"，不能确认可用 gadget，证据强度必须随候选落库——否则
     报告与统计只能按类型给 CRITICAL，等于用漏洞类型的上限冒充本次结论的证据。
     默认 `confirmed`，对历史数据与既有检测器语义不变。
+v6（v1.1.4）：
+    - `users.token_version`：令牌携带版本号，每次请求与库内值比对；改密/改角色
+      时自增即吊销该用户全部旧令牌。默认 0，旧令牌（无 `ver` 字段）按 0 处理，
+      升级后仍可用，直到被吊销或过期（尽量兼容旧令牌）；
+    - `llm_config.api_key_ciphertext`：LLM API Key 改为 AES-GCM 信封密文落库，
+      旧明文列 `api_key` 在装配期迁移后清空；
+    - `login_attempts` 表：登录失败/成功审计与锁定计数（重启/多进程仍有效）。
 """
 import sqlite3
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def cols(c, t):
@@ -73,4 +80,16 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT 
         add(c, "targets", "auth_headers_b", "TEXT NOT NULL DEFAULT '{}'")
     if v < 5:
         add(c, "candidates", "evidence_strength", "TEXT NOT NULL DEFAULT 'confirmed'")
+    if v < 6:
+        add(c, "users", "token_version", "INTEGER NOT NULL DEFAULT 0")
+        add(c, "llm_config", "api_key_ciphertext", "TEXT NOT NULL DEFAULT ''")
+        c.executescript("""CREATE TABLE IF NOT EXISTS login_attempts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  success INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_user_time
+  ON login_attempts(username, created_at);""")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

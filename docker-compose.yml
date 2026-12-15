@@ -3,7 +3,14 @@ services:
     build: { context: ., dockerfile: Dockerfile.backend }
     ports: ["8000:8000"]
     volumes: ["./data:/data"]
-    environment: [WEBVULN_JWT_SECRET=please-change-me]
+    # 安全默认（v1.1.4）：四类密钥全部必填，缺失时 `docker compose up` 直接报错退出，
+    # 不再用写死的 JWT 密钥启动，也不再静默关闭证据加密与结论签名。
+    # 先运行 `python scripts/gen_keys.py > .env` 生成随机密钥（.env 不提交）。
+    environment:
+      - WEBVULN_JWT_SECRET=${WEBVULN_JWT_SECRET:?请先运行 python scripts/gen_keys.py 生成并写入 .env}
+      - WEBVULN_EVIDENCE_MASTER_KEYS=${WEBVULN_EVIDENCE_MASTER_KEYS:?请先运行 python scripts/gen_keys.py 生成并写入 .env}
+      - WEBVULN_SIGNING_PRIVATE_KEY=${WEBVULN_SIGNING_PRIVATE_KEY:?请先运行 python scripts/gen_keys.py 生成并写入 .env}
+      - WEBVULN_SIGNING_PUBLIC_KEY=${WEBVULN_SIGNING_PUBLIC_KEY:?请先运行 python scripts/gen_keys.py 生成并写入 .env}
   frontend:
     build: { context: ., dockerfile: Dockerfile.frontend }
     ports: ["8080:80"]

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from webvuln.container import Container
 from webvuln.models.schemas import Role
@@ -20,11 +20,31 @@ class UserIn(BaseModel):
 
 
 @router.post("/login")
-def login(body: LoginIn, c: Container = Depends(get_container)):
-    user = c.users.verify(body.username, body.password)
+def login(body: LoginIn, request: Request, c: Container = Depends(get_container)):
+    """登录：失败次数超限即锁定；每次尝试（成功/失败）都写入 login_attempts 审计。"""
+    username = body.username.strip()
+    # 直连对端地址（不信任 X-Forwarded-For，避免伪造头绕过按 IP 的计数）
+    ip = request.client.host if request.client else "unknown"
+    retry = c.login_guard.retry_after(username, ip)
+    if retry > 0:
+        raise HTTPException(
+            429, f"登录失败次数过多，请 {retry} 秒后再试",
+            headers={"Retry-After": str(retry)},
+        )
+    user = c.users.verify(username, body.password)
     if user is None:
+        c.login_guard.record(username, ip, success=False)
+        retry = c.login_guard.retry_after(username, ip)
+        if retry > 0:
+            raise HTTPException(
+                429, f"登录失败次数过多，请 {retry} 秒后再试",
+                headers={"Retry-After": str(retry)},
+            )
         raise HTTPException(401, "用户名或密码错误")
-    token = c.tokens.issue(user["username"], user["role"])
+    c.login_guard.record(username, ip, success=True)
+    token = c.tokens.issue(
+        user["username"], user["role"], user.get("token_version", 0),
+    )
     return {"token": token, "username": user["username"], "role": user["role"]}
 
 

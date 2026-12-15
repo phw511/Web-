@@ -1,14 +1,14 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **1.1.1**
+> 课程项目 · Python 3.10+ · 版本 **1.1.4**
 
-| 项 | 现状（2026-12-10 实测） |
+| 项 | 现状（2026-12-16 实测） |
 |---|---|
-| 自动化测试 | **232 passed / 1 skipped，34 个文件** |
+| 自动化测试 | **367 passed / 0 skipped / 0 xfailed，39 个测试文件** |
 | 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100%（IDOR 走双身份对照确认） |
-| 离线闭环演示 | `sim-demo` 跑通：candidates=2、auto_executed=2、status=finished |
-| 证据保护 | AES-256-GCM 信封加密（32/32 条密文）+ Ed25519 结论签名（5 条验签通过） |
+| 离线闭环演示 | `sim-demo` 跑通：findings=2、CONFIRMED=2、status=finished（无真值集，TP/FP 保持"未度量"） |
+| 证据保护 | AES-256-GCM 信封加密（33/33 条密文）+ Ed25519 结论签名（5 条验签通过）——**须配置主密钥与签名私钥后才启用，Web 入口 fail-closed** |
 | 结论语义 | 已确认/疑似/证据不足/待定四分；TP/FP 仅由真值集评测给出（无评测即未度量） |
 | 回滚演练 | `scripts/rollback.py drill` 一条命令跑完：快照→篡改→恢复→校验全通过 |
 | AI Agent | 规则 Agent 为默认；LLM Agent 可插拔（离线 `ScriptedLLM`，**未接真实模型 API**） |
@@ -18,7 +18,7 @@
 ## 一、快速开始（Windows，本机实测命令）
 
 ```powershell
-cd D:\Web--main-v1.0.0
+cd <解压后的项目目录>
 
 # 1) 建虚拟环境（若本机 python 不在 PATH，可用任意 3.10+ 解释器创建）
 python -m venv .venv
@@ -27,7 +27,7 @@ python -m venv .venv
 
 # 2) 语法检查 + 全量测试
 .\.venv\Scripts\python.exe -m compileall -q webvuln tests
-.\.venv\Scripts\python.exe -m pytest -q          # 期望：164 passed
+.\.venv\Scripts\python.exe -m pytest -q          # 期望：367 passed（2026-12-16 实测）
 
 # 3) 离线靶场一键评测（不联网、不需要 Docker，产出真值指标）
 .\.venv\Scripts\python.exe -m webvuln.cli lab-eval --out .\lab_out --with-crypto
@@ -37,6 +37,9 @@ python -m venv .venv
 
 # 5) 回滚演练（快照→篡改→恢复→校验）
 .\.venv\Scripts\python.exe scripts\rollback.py drill
+
+# 6) 生成启动 Web / Docker 所需的四类密钥（v1.1.4；输出 UTF-8 的 .env，勿提交）
+.\.venv\Scripts\python.exe scripts\gen_keys.py --out .env
 ```
 
 Linux / macOS 把 `.\.venv\Scripts\python.exe` 换成 `.venv/bin/python` 即可。
@@ -59,15 +62,17 @@ python -m webvuln.cli replay --scan <scan_id>
 python -m webvuln.cli report --scan <scan_id> --format md
 python -m webvuln.cli verify-evidence          # 打印证据链 manifest
 
-# B. Web（FastAPI，API 文档在 /docs）
-#    注意：必须先设 JWT 密钥，否则服务会拒绝启动（v1.0.1 起强制）
-$env:WEBVULN_JWT_SECRET = -join ((48..57)+(97..102) | Get-Random -Count 64 | % {[char]$_})
-python -m webvuln.cli serve                    # http://localhost:8000
+# B. Web（FastAPI；/docs 默认关闭，WEBVULN_WEB_DOCS=1 才开放）
+#    注意：Web 入口 fail-closed——JWT 密钥、证据主密钥、Ed25519 签名私钥缺任一项都拒绝启动。
+#    先按上面第 6) 步生成 .env，再在当前 PowerShell 载入（bash/zsh 用 set -a; . ./.env; set +a）：
+Get-Content .env | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "Env:$($matches[1])" -Value $matches[2] } }
+python -m webvuln.cli serve                    # http://localhost:8000（公开探针 /api/health 仅回 {"status":"ok"}）
 
 # C. 前端（Vue3 + Vite，代理 /api → :8000）
 cd frontend && npm ci && npm run dev          # http://localhost:5173（依赖按 package-lock.json 锁定）
 
-# D. 一体化 Docker
+# D. 一体化 Docker（v1.1.4：compose 不内置任何密钥，缺 .env 会直接报错退出）
+python scripts\gen_keys.py --out .env          # 先在本机 Python 生成随机密钥
 docker compose up -d --build                   # 前端 http://localhost:8080
 docker compose --profile lab up -d dvwa        # 可选：真实靶场（本机无 Docker 时用内置离线靶场）
 ```
@@ -116,25 +121,19 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+2026-12-16 实测（Python 3.13.14 / Windows）：`python -m pytest -q` → **367 passed, 0 skipped, 0 xfailed**（39 个测试文件）。
+本轮（v1.1.4）新增 / 扩充：
+
 | 测试文件 | 覆盖内容 | 用例数 |
 |---|---|---|
-| `test_api_roles.py` | 登录、双人审批、扫描→报告→签署全流程、角色门禁 | 2 |
-| `test_approval_execution.py` | 中危"批准后执行"路径、审批留痕、重复审批、越权放行 | 4 |
-| `test_architecture.py` | 分层依赖方向、报告/路由不写 SQL、组合根唯一 | 8 |
-| `test_budget.py` | 预算四项强制执行（时长/轮次/请求数/并发） | 4 |
-| `test_conclusion_signing.py` | Ed25519 签名/验签、载荷篡改、manifest 验签、INCONCLUSIVE 不可签 | 7 |
-| `test_detector_judgment.py` | 检测器判定自测：已知安全不误报、已知漏洞必命中 | 7 |
-| `test_egress.py` | 未注册零发包、越范围拦截、SSRF、自审拦截 | 4 |
-| `test_evaluation.py` | TP/FP/FN/TN 口径、"未度量"边界、报告读回 | 7 |
-| `test_evidence_manifest.py` | 运行身份 app_version、manifest 逐条索引、篡改检测 | 4 |
-| `test_evidence_protection.py` | 明文不落盘、错密钥/篡改密文必失败、加密不影响哈希链 | 7 |
-| `test_hash_chain.py` | 哈希链追加与篡改检测 | 2 |
-| `test_lab_end_to_end.py` | 靶场→扫描→评测→报告全链路，指标与真值一致 | 3 |
-| `test_llm_agent.py` | LLM 只能选白名单函数、非法 JSON 拒绝、无函数不调用 | 5 |
-| `test_migrations.py` | v0.2.0 旧库非破坏性升级、迁移幂等 | 2 |
-| `test_rule_agent.py` | 规则决策、无匹配函数、元数据降级防线 | 3 |
-| `test_state_machine.py` | 端到端状态机、负样本、签署与不可签署 | 4 |
-| **合计** | | **73** |
+| `test_security_fixes.py`（新） | 安全审计 10 条：compose 默认密钥、302 不跟随、LLM Base URL 内网拦截与禁重定向、fail-closed 启动、ttl=0 禁缓存、Key 密文落库/旧明文迁移/仅 admin 可读、登录锁定与审计、JWT 吊销/角色查库/旧令牌兼容、health/CORS/docs、CGNAT/映射地址、v5→v6 迁移 | 41 |
+| `test_llm_config.py` | 追加 Key 密文落库、无主密钥拒存、旧明文迁移、submitter 读 403 | 7 |
+| `test_architecture.py` | 新增 `agent` 层越界守卫与 LLM 裸 `urlopen` 源码守卫 | 10 |
+| `test_hash_chain.py` | 篡改检测改为改链上 `kind` 字段（容器默认已开启证据加密，载荷为密文） | 2 |
+| `test_lab_end_to_end.py` | 报告断言改读 `EXPECTED`，不再写死 `TP=5` / `FN=0` | 3 |
+
+其余测试文件（检测器判定、靶场语义、证据加密/签名、审批、预算、并发等）全部保持通过；
+逐文件用例数可用 `python -m pytest --collect-only -q` 复算。
 
 指标口径（全项目唯一一份，见 `webvuln/report/reporter.py`）：
 TP=CONFIRMED、FP=REJECTED、INCONCLUSIVE 单列、PENDING=有候选无结论；
@@ -166,8 +165,8 @@ webvuln/
   bootstrap.py    组合根
   container.py    门面（属性名与 v0.2.0 兼容）
 frontend/   Vue3 界面（含 Stats 统计页：零依赖内联 SVG 图表；package-lock.json 锁定依赖）
-tests/      pytest（34 文件 232 用例）
-scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py
+tests/      pytest（39 文件 367 用例，2026-12-16 实测）
+scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.py
 ```
 
 ## 七、已知边界（诚实声明）
@@ -188,10 +187,27 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py
    升级依赖时用 `npm update` 并一并提交新的 lock。
 5. **演示密钥**：`lab-eval --with-crypto` 会把生成的演示密钥写到输出目录（`demo-keys.json`），
    仅用于本地复现，禁止用于任何真实环境。
+6. **安全基线（v1.1.4）**：
+   - Web 入口必须配置四类密钥（JWT 密钥 / 证据主密钥 / Ed25519 私钥+公钥），缺任一项拒绝启动；
+     本地或 Docker 用 `python scripts/gen_keys.py --out .env` 生成（`.env` 不提交）；
+   - LLM 的 API Key 以 AES-256-GCM 密文存库（旧明文行在装配期加密迁移并清空明文列），
+     且 `/api/llm-config` 读写与连通测试仅 `admin` 可用；历史明文行的旧字节可能残留在
+     SQLite 空闲页，既有生产库迁移后建议执行一次 `VACUUM`；
+   - LLM Base URL 必须为 `https://` 且解析结果全部是公网地址，禁止跟随 3xx、关闭环境代理；
+     出站 HTTP 传输同样不跟随重定向（302 跳转目标必须重新经过出口层校验）；
+   - 登录连续失败 5 次锁定 15 分钟（`WEBVULN_LOGIN_MAX_FAILURES` / `WEBVULN_LOGIN_LOCKOUT_SECONDS`
+     可调），每次尝试（成功/失败）写入 `login_attempts` 审计；
+   - 令牌可吊销：改密、改角色（`UserService.set_role`）或删除用户后旧令牌立即 401；
+     角色每次请求以数据库为准；升级前签发的旧令牌（无 `ver` 字段）仍兼容，直到被吊销或过期；
+   - `/api/health` 仅返回 `{"status":"ok"}`，完整运行状态在仅 admin 可读的 `/api/health/details`；
+     默认不启用跨域（`WEBVULN_CORS_ORIGINS` 显式白名单），`/docs` 与 `/openapi.json` 默认关闭
+     （`WEBVULN_WEB_DOCS=1` 开启）；内网判定包含 CGNAT `100.64.0.0/10` 与 IPv4-mapped IPv6。
 
 ## 八、安全与合规
 
 仅用于**已获得书面授权**的目标。平台内置三重约束：目标注册须双人审批、出站请求唯一出口校验、内网/保留地址默认拦截（本地靶场须显式声明并经审批）。
+v1.1.4 起补充：默认部署不再内置任何密钥（fail-closed），证据加密与结论签名必须显式配置；
+LLM 配置与运行状态仅管理员可读；登录失败有锁定与审计；令牌支持服务端吊销。
 越权使用造成的一切后果由使用者承担。
 
 ## License

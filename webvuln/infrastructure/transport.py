@@ -21,6 +21,13 @@ SNI 与证书校验（证书是签给域名的，不是签给 IP 的），只能
 `HTTP_PROXY` 生效，客户端连的是代理，由代理去解析目标域名，出口层在本机做的
 IP 校验就完全失效了（实测：`pinned_dns` 钉到 127.0.0.1，请求仍然被代理转发到
 远端并返回 502）。扫描器要"自己决定连哪个 IP"，就不能把解析权交给代理。
+
+**不跟随重定向**（`allow_redirects=False`，v1.1.4）。requests 默认会自动跟随
+3xx：出口层只校验并钉住了首个 URL 的 host 与 IP，302 的 `Location` 指向
+`http://127.0.0.1:<内网端口>` 时传输层会直接跟过去，`allow_private`、路径范围、
+DNS 钉 IP 三套防护同时失效。现在 3xx 原样作为 `ResponseSnapshot` 返回给调用方
+（开放重定向检测本来就需要读 `Location` 头），由调用方决定是否把新地址重新
+送进出口层校验——绝不在传输层替调用方"再发一次"。
 """
 from __future__ import annotations
 
@@ -77,6 +84,7 @@ class RequestsTransport(Transport):
                 response = session.request(
                     spec.method, spec.url, headers=spec.headers, params=spec.params,
                     data=spec.data, timeout=self.timeout,
+                    allow_redirects=False,   # 3xx 不许自动跟：跳转目标未经过出口层校验
                 )
             except requests.RequestException as exc:
                 # 把 requests 的异常翻译成契约层的 `TransportError`：

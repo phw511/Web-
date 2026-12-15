@@ -17,8 +17,12 @@
 | `pipeline.py` | 仅兼容垫片，re-export `application.scan_service` | — |
 
 违反以上任一行的 import，评审直接打回；`tests/test_architecture.py` 会用 AST 自动检查
-`application` / `contracts` / `detector` / `report` 四层的越界依赖，以及
+`application` / `contracts` / `detector` / `report` / `agent`（v1.1.4 新增）五层的越界依赖，以及
 "`report/` 与 `web/routers/` 不得出现 SQL"。
+
+补充（v1.1.4）：`agent/openai_llm.py` 是唯一对外发 LLM 请求的适配器，它必须
+调用 `validate_llm_base_url()` 做 https + 内网/保留地址校验，并使用内置禁重定向
+opener（`_open_no_redirect`），不得退回裸 `urllib.request.urlopen`。
 
 ## 2. 命名
 

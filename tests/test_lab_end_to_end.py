@@ -67,4 +67,5 @@ def test_lab_outputs_are_written(tmp_path):
     assert "源码" in truth["source"]
 
     report = (out_dir / "report.md").read_text(encoding="utf-8")
-    assert "TP=5" in report and "FN=0" in report
+    # 读真值常量而不是写死字符串：真值集扩容后这里不需要跟着手改
+    assert f"TP={EXPECTED['TP']}" in report and f"FN={EXPECTED['FN']}" in report

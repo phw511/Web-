@@ -16,6 +16,7 @@ from typing import Optional
 
 from webvuln.agent.cache import ResilientLLMAgent
 from webvuln.agent.llm_agent import DecisionLLM
+from webvuln.agent.llm_config import migrate_legacy_api_key
 from webvuln.agent.openai_llm import OpenAICompatibleLLM
 from webvuln.agent.rule_agent import RuleAgent
 from webvuln.agent.runtime_agent import RuntimeConfigAgent
@@ -55,7 +56,9 @@ from webvuln.infrastructure.repositories import (
 )
 from webvuln.infrastructure.transport import RequestsTransport
 from webvuln.report.reporter import ReporterService
-from webvuln.web.security import TokenService, UserService
+from webvuln.web.security import (
+    LoginAttemptService, TokenService, UserService,
+)
 
 
 def build_database(settings: Settings) -> Database:
@@ -125,6 +128,8 @@ def build_components(
     db = build_database(settings)
     protector = EnvelopeEvidenceProtector.from_settings(settings)
     signer = Ed25519ConclusionSigner.from_settings(settings)
+    # v1.1.4：历史明文 LLM Key 在装配期加密迁移并清空明文列
+    migrate_legacy_api_key(db, protector)
     evidence = build_evidence(settings, db, protector, signer)
 
     transport = transport or build_transport(settings)
@@ -139,7 +144,9 @@ def build_components(
     authorizer = AuthorizerService(db)
     registry = build_registry()
     engine = build_engine(gateway)
-    agent = RuntimeConfigAgent(db, settings, build_agent(settings, db, llm_provider))
+    agent = RuntimeConfigAgent(
+        db, settings, build_agent(settings, db, llm_provider), protector,
+    )
     executor = AttackExecutor(registry, gateway, evidence, budget)
 
     # 发现层：默认真爬虫（scope 内有界）；discovery_max_pages=0 时退化为
@@ -164,4 +171,8 @@ def build_components(
         evaluation_runs=evaluation_runs,
         users=UserService(db),
         tokens=TokenService(settings.jwt_secret, settings.jwt_ttl_seconds),
+        login_guard=LoginAttemptService(
+            db, settings.login_max_failures,
+            settings.login_lockout_seconds, settings.login_failure_window_seconds,
+        ),
     )

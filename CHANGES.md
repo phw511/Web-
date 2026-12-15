@@ -1,5 +1,78 @@
 # 变更清单
 
+## v1.1.4（2026-12-16）：安全审计 10 条整改 + 2 条代码质量遗留
+
+> 基准：`Web--main (2).zip`（安全审计 10 条 + 审查遗留 `protection.py` 风格、`test_lab_end_to_end.py:70` 写死断言）。
+> 实测：`367 passed, 0 skipped, 0 xfailed`（Python 3.13.14 / Windows，改动前 318 passed）；
+> `lab-eval --with-crypto`：TP=5 / FP=0 / FN=0 / TN=10，`record_count=33`、
+> `encrypted_records=33/33`、签名 5 条验签通过；
+> `sim-demo`：findings=2、CONFIRMED=2、TP/FP 保持"未度量"（无真值集）。
+> 命令：`python -m pytest -q`、`python -m webvuln.cli lab-eval --out <dir> --with-crypto`、
+> `python -m webvuln.cli sim-demo --out <dir>`。
+
+### 一、高优先级安全（4 条）
+
+- **JWT 默认密钥可伪造管理员（第 1 条）**：`INSECURE_JWT_SECRETS` 补入
+  `please-change-me` / `please-change-me-in-production` / `changeme`；`docker-compose.yml`
+  不再写死任何密钥，四类密钥改为 `${VAR:?}` 必填占位，缺失时 `docker compose up` 直接报错。
+  新增 `scripts/gen_keys.py` 一次生成四类随机密钥（输出 `.env` 兼容格式，不落库）。
+- **302 跳转绕过 SSRF（第 2 条）**：`RequestsTransport.send()` 显式 `allow_redirects=False`；
+  3xx 原样作为 `ResponseSnapshot` 返回（开放重定向检测本就需要读 `Location`），
+  传输层不再替调用方跟随未经过出口层校验的新地址。真实 HTTP 服务回环测试钉住。
+- **LLM 通道绕过出口网关（第 3 条）**：`agent/openai_llm.py` 新增 `validate_llm_base_url()`
+  （仅 https、禁止 URL 内嵌凭证、解析主机**任一** IP 属于内网/保留/CGNAT 即拒绝），
+  每次 `complete()` 前重新解析；改用自建 opener：禁止跟随 3xx、`ProxyHandler({})`
+  关闭环境代理。判定口径抽到 `contracts/netpolicy.py` 与出口网关共用。
+  `tests/test_architecture.py` 把 `agent` 层纳入 FORBIDDEN，并加源码守卫禁止退回裸 `urlopen`。
+- **默认部署静默不加密/不签名（第 4 条）**：`Settings.validate_protection()` 在 Web 入口
+  fail-closed——缺 `WEBVULN_EVIDENCE_MASTER_KEYS` 或 `WEBVULN_SIGNING_PRIVATE_KEY` 直接
+  拒绝启动；`conftest` 测试容器同步配齐密钥；compose 占位同上。README 的安全声明
+  改为"须显式配置密钥后才启用"。
+
+### 二、中优先级安全（6 条）
+
+- **ttl=0 关不掉缓存（第 5 条）**：`SQLiteDecisionCache.get/put` 对 `ttl<=0` 直接判未命中/
+  不写行，不再依赖时间差比较，消除"同一时钟刻度 `0 > 0 == False` 即命中"的边界缺陷。
+- **API Key 明文入库 + 配置全员可读（第 6 条）**：`llm_config` 新增 `api_key_ciphertext`
+  列（v6 迁移），Key 经证据主密钥 AES-GCM 信封加密后落库，旧明文列永远只写空串；
+  装配期 `migrate_legacy_api_key()` 把历史明文行加密迁移并清空明文列；无主密钥时
+  **拒绝保存**非空 Key（不退回明文）；`GET/POST /api/llm-config`、`/api/llm-config/test`
+  全部仅 `admin` 可访问（此前 GET 任意登录用户可读）。
+- **登录无防爆破（第 7 条）**：新增 `LoginAttemptService` + `login_attempts` 审计表；
+  窗口内失败达到 `WEBVULN_LOGIN_MAX_FAILURES`（默认 5）即锁定
+  `WEBVULN_LOGIN_LOCKOUT_SECONDS`（默认 900s），同时按用户名与 用户名+IP 累计，
+  超限返回 429 + `Retry-After`；成功/失败均落审计，成功重置失败计数；状态在库内，
+  重启/多进程一致；不信任 `X-Forwarded-For`。
+- **JWT 不可吊销、角色取自令牌（第 8 条）**：`users` 新增 `token_version`（v6 迁移）；
+  签发写入 `ver`，`get_current_user` 每次请求查库：用户不存在 → 401、版本不匹配 → 401、
+  **角色以库内值为准**；改密/改角色（`set_role`）/强制 `bump_token_version` 即吊销全部旧令牌。
+  旧令牌无 `ver` 字段按 0 处理，升级后仍可用（兼容），直到被吊销或过期。
+- **/api/health 未鉴权泄露元信息（第 9 条）**：公开探针只回 `{"status": "ok"}`；
+  完整版本/证据 manifest/预算配置移至仅 admin 可读的 `/api/health/details`；
+  CORS 去掉通配 `*`，默认不启用跨域，需跨域时用 `WEBVULN_CORS_ORIGINS` 显式白名单；
+  `/docs`、`/openapi.json` 默认关闭，`WEBVULN_WEB_DOCS=1` 才开放。
+- **内网判定漏 CGNAT（第 10 条）**：`contracts/netpolicy.is_restricted_ip()` 改为
+  `not is_global` 兜底 + 显式 `100.64.0.0/10` 判定，并处理 IPv4-mapped IPv6
+  （`::ffff:127.0.0.1` / `::ffff:100.64.0.1`）；`authz/egress.py` 改为复用同一函数。
+
+### 三、代码质量遗留（2 条）
+
+- `evidence/protection.py`：从 44 行逗号 import / 分号连写 / 单字母函数重写为与
+  `signer.py`/`store.py` 同风格（模块 docstring、类型注解、分行 import、完整错误消息），
+  信封加密行为（随机 nonce、DEK 包装、InvalidTag 处理）逐条保持；既有加密测试全绿。
+- `tests/test_lab_end_to_end.py:70`：写死 `"TP=5"` / `"FN=0"` 改为读取 `EXPECTED['TP']` / `EXPECTED['FN']`。
+
+### 四、已知边界（如实记录）
+
+- 旧明文 Key 迁移只清空逻辑值；SQLite 数据文件的历史空闲页仍可能残留旧字节，
+  对既有生产库建议迁移后执行 `VACUUM`（本项目不自动执行以免阻塞启动）。
+- LLM Base URL 校验在解析与建连之间仍存在理论上的 DNS 重绑定窗口；已每次请求前
+  重解析并禁止重定向/代理，彻底消除需在传输层复刻 `pinned_dns`（未做）。
+- 登录锁定按用户名维度可被恶意者用来对已知账号做短时 DoS（默认 15 分钟），
+  可通过 `WEBVULN_LOGIN_LOCKOUT_SECONDS` / `WEBVULN_LOGIN_MAX_FAILURES` 调整。
+- 旧令牌兼容意味着升级不会强制全员重登；需要立即失效全部旧令牌时对应用户调用
+  `bump_token_version`（或改密/改角色）。
+
 ## v1.1.3（2026-12-12）：反序列化改造 + 证据强度 + 缓存重写
 
 > 基准：`Web--main-v1.1.2.zip`。实测：`318 passed, 0 skipped, 0 xfailed`

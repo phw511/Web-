@@ -31,6 +31,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from webvuln.config import Settings
 from webvuln.container import Container
+from webvuln.evidence.keygen import (
+    generate_evidence_master_key,
+    generate_signing_keypair,
+)
 from webvuln.lab.semantic_site import SemanticSite
 from webvuln.models.schemas import Role
 
@@ -80,11 +84,17 @@ def inert_site() -> SemanticSite:
 
 @pytest.fixture()
 def container(tmp_path):
+    # v1.1.4：Web 入口 fail-closed，测试容器同样配齐证据主密钥与签名密钥
+    signing_private, signing_public = generate_signing_keypair()
     settings = Settings(
         db_path=str(tmp_path / "app.db"),
         evidence_dir=str(tmp_path / "evidence"),
         # 必须通过 Settings.validate_security()：默认密钥/短密钥会被 Web 入口拒绝
         jwt_secret="test-only-secret-0123456789abcdef",
+        evidence_master_keys_json=generate_evidence_master_key("test-v1"),
+        evidence_active_key_id="test-v1",
+        signing_private_key=signing_private,
+        signing_public_key=signing_public,
     )
     c = Container(settings)
     c.transport = vulnerable_site()
@@ -108,5 +118,7 @@ def approved_target(container):
 
 def auth_headers(container, username, password):
     user = container.users.verify(username, password)
-    token = container.tokens.issue(user["username"], user["role"])
+    token = container.tokens.issue(
+        user["username"], user["role"], user.get("token_version", 0),
+    )
     return {"Authorization": f"Bearer {token}"}

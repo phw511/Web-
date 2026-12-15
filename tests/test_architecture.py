@@ -30,6 +30,12 @@ FORBIDDEN = {
     ),
     "detector": ("requests", "socket", "webvuln.pipeline", "webvuln.web"),
     "report": ("webvuln.detector", "webvuln.attacker", "webvuln.web"),
+    # v1.1.4：agent 层补进守卫。此前它不在 FORBIDDEN 表里，LLM 适配器绕过出口
+    # 网关直连内网（安全审计第 3 条）在架构测试上一直"合规"。
+    "agent": (
+        "requests", "webvuln.web", "webvuln.infrastructure",
+        "webvuln.bootstrap", "webvuln.container",
+    ),
 }
 
 
@@ -90,6 +96,13 @@ def test_application_depends_on_contracts_only():
             ):
                 offenders.append(f"{path.name} -> {module}")
     assert not offenders, "应用层越界依赖:\n" + "\n".join(offenders)
+
+
+def test_llm_adapter_always_validates_base_url_and_disables_raw_urlopen():
+    """LLM 通道不许退回 `urllib.request.urlopen` 裸直连（安全审计第 3 条）。"""
+    source = (ROOT / "agent" / "openai_llm.py").read_text(encoding="utf-8")
+    assert "validate_llm_base_url(self.base_url" in source
+    assert "urllib.request.urlopen(" not in source, "LLM 通道不得裸 urlopen 直连"
 
 
 def test_composition_root_is_the_only_place_that_knows_implementations():

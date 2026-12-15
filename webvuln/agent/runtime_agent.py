@@ -18,6 +18,7 @@ from webvuln.agent.openai_llm import OpenAICompatibleLLM
 from webvuln.config import Settings
 from webvuln.contracts.agent import DecisionAgent
 from webvuln.contracts.attack import AttackRegistry
+from webvuln.contracts.protection import EvidenceProtector
 from webvuln.db.database import Database
 from webvuln.models.schemas import AttackDecision, FindingCandidate
 
@@ -26,10 +27,13 @@ class RuntimeConfigAgent(DecisionAgent):
     decision_source = "runtime"
 
     def __init__(self, db: Database, settings: Settings,
-                 default_agent: DecisionAgent):
+                 default_agent: DecisionAgent,
+                 protector: EvidenceProtector | None = None):
         self.db = db
         self.settings = settings
         self.default = default_agent
+        # v1.1.4：API Key 以密文落库，读配置时必须带解密器
+        self.protector = protector
 
     def _build_llm_agent(self, cfg: dict) -> ResilientLLMAgent:
         llm = OpenAICompatibleLLM(
@@ -42,7 +46,7 @@ class RuntimeConfigAgent(DecisionAgent):
     def decide(self, candidate: FindingCandidate,
                registry: AttackRegistry, context=None) -> AttackDecision:
         """v1.1.0：透传决策上下文，否则切到任一 Agent 都会丢失原始证据。"""
-        cfg = get_config(self.db)
+        cfg = get_config(self.db, self.protector)
         if (cfg["enabled"] and cfg["base_url"] and cfg["model"]
                 and cfg["api_key"]):
             return self._build_llm_agent(cfg).decide(candidate, registry, context)

@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS users(
   username TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  token_version INTEGER NOT NULL DEFAULT 0   -- v1.1.4：自增即吊销该用户全部旧令牌
 );
 CREATE TABLE IF NOT EXISTS targets(
   id TEXT PRIMARY KEY,
@@ -142,10 +143,21 @@ CREATE TABLE IF NOT EXISTS llm_config(
   provider TEXT NOT NULL DEFAULT 'openai',
   base_url TEXT NOT NULL DEFAULT '',
   model TEXT NOT NULL DEFAULT '',
-  api_key TEXT NOT NULL DEFAULT '',
+  api_key TEXT NOT NULL DEFAULT '',               -- 旧明文列（v1.1.4 起只写空串，迁移后不再使用）
+  api_key_ciphertext TEXT NOT NULL DEFAULT '',    -- v1.1.4：AES-GCM 信封密文（JSON）
   updated_at TEXT,
   updated_by TEXT
 );
+-- v1.1.4 登录失败审计与防爆破：每次登录尝试（成功/失败）都记一行
+CREATE TABLE IF NOT EXISTS login_attempts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  success INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_user_time
+  ON login_attempts(username, created_at);
 -- v1.0.1 的锚点表。v1.0.2 起锚点改为"证据目录之外的独立文件 + Ed25519 签名"
 -- （见 webvuln/evidence/anchor.py），因为同库存储挡不住"能改链也能改这张表"的攻击者。
 -- 表保留不删：删表是破坏性迁移，且旧库升级后仍可能需要读回历史锚点。

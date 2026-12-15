@@ -82,6 +82,11 @@ class SQLiteDecisionCache:
         self.ttl = ttl
 
     def get(self, key: str) -> Optional[dict]:
+        # ttl<=0 表示"禁用缓存"（WEBVULN_LLM_CACHE_TTL=0）：
+        # 直接返回未命中，不依赖时间差比较——同一时钟刻度内 put 后立刻 get
+        # 会让 now-created 恰为 0，`0 > 0` 为 False，把禁用配置变成"永远命中"。
+        if self.ttl <= 0:
+            return None
         row = self.db.one(
             "SELECT response_json,created_at FROM decision_cache WHERE cache_key=?",
             (key,),
@@ -97,6 +102,9 @@ class SQLiteDecisionCache:
         return json.loads(row["response_json"])
 
     def put(self, key: str, decision: AttackDecision) -> None:
+        if self.ttl <= 0:
+            # 禁用缓存时不写行：否则过期判断永远追不上同一刻度写入的记录
+            return
         self.db.execute(
             "INSERT OR REPLACE INTO decision_cache"
             "(cache_key,response_json,created_at,hits) VALUES(?,?,?,0)",
