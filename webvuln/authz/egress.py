@@ -174,9 +174,14 @@ class EgressGateway:
     def send(self, spec: HttpSpec, identity: str = "a") -> ResponseSnapshot:
         """检测类出站请求（context=probe）。未授权目标零发包。
 
+        v1.1.5（v3.0 §4.1）：发现/检测阶段的探测请求同样计入每样本 50 次上限，
+        先授权校验、再预算记账、最后发包——被授权拦下的请求不消耗预算，
+        被预算拦下的请求一条都不发出。扫描归属由上下文 `current_scan_id` 决定。
         `identity` 选择注入哪套凭证：默认 A，IDOR 的双身份对照用 B。
         """
         row, ip = self.check_and_resolve(spec)
+        if self.budget is not None:
+            self.budget.charge_request(self.origin_of(spec.url))
         return self._deliver(self._with_identity(spec, row, identity), ip)
 
     def send_as_b(self, spec: HttpSpec) -> ResponseSnapshot:
@@ -208,7 +213,7 @@ class EgressGateway:
         marked = spec.model_copy(update={"context": "attack"})
         row, ip = self.check_and_resolve(marked)
         if self.budget is not None:
-            self.budget.charge_attack_request(self.origin_of(marked.url))
+            self.budget.charge_request(self.origin_of(marked.url))
         return self._deliver(self._with_identity(marked, row, identity), ip)
 
     def send_attack_as_b(self, spec: HttpSpec) -> ResponseSnapshot:

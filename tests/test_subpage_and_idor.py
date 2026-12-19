@@ -96,7 +96,10 @@ class _Site:
 def _container(tmp_path):
     settings = Settings(db_path=str(tmp_path / "app.db"),
                         evidence_dir=str(tmp_path / "evidence"),
-                        jwt_secret="test-only-secret-0123456789abcdef")
+                        jwt_secret="test-only-secret-0123456789abcdef",
+                        # v1.1.5：发现层多端点 + 全量检测器的探测请求已计入预算，
+                        # 放宽上限避免在验证前触发正式实验的 50 次上限
+                        max_attack_requests_per_target=400)
     c = Container(settings)
     c.users.create("admin", "admin123", Role.ADMIN)
     c.users.create("sub1", "subpass1", Role.SUBMITTER)

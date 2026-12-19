@@ -54,3 +54,54 @@ class ConfigExposureProbe(AttackFunction):
             matched=matched,
             executed_at=now_iso(),
         )
+
+
+DIRECTORY_LISTING_MARKERS = (
+    "index of /",
+    "directory listing for",
+    "directory listing of",
+    "<title>directory listing",
+)
+
+
+@register_attack
+class ConfigDirectoryListingProbe(AttackFunction):
+    """配置暴露的目录列表变体（v1.1.5）：检查候选路径所在目录是否可列举。
+
+    与 `config_exposure_probe`（按文件内容特征判暴露）互补。目录列表 200
+    且出现 `Index of /` 等特征即命中；靶场对 `/.git/` 返回 404，不会误报。
+    """
+
+    meta = AttackFunctionMeta(
+        name="config_directory_listing_probe",
+        vuln_type=VulnType.CONFIG,
+        risk_level=RiskLevel.LOW,
+        reversible=True,
+        side_effects="1 次只读 GET 请求，检查候选路径所在目录是否开启列表",
+        expected_signal="目录响应 200 且出现 Index of / 等目录列表特征",
+        signal_tags=("目录列表", "directory_listing", "index of"),
+    )
+
+    def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
+                decision_id: str) -> AttackResult:
+        parsed = urlparse(candidate.endpoint)
+        path = parsed.path or "/"
+        parent = path.rsplit("/", 1)[0] + "/"
+        url = (f"{parsed.scheme}://{parsed.netloc}{parent}"
+               if parsed.scheme and parsed.netloc else candidate.endpoint)
+        spec = HttpSpec(method="GET", url=url)
+        resp = gateway.send_attack(spec)
+        verdict = content_verdict(
+            resp.body, DIRECTORY_LISTING_MARKERS, label=f"目录 {parent} 响应",
+        )
+        matched = resp.status_code == 200 and verdict.matched
+        note = verdict.reason if resp.status_code == 200 else (
+            f"目录返回 {resp.status_code}，不构成目录列表暴露")
+        return AttackResult(
+            decision_id=decision_id,
+            request=spec,
+            response_status=resp.status_code,
+            response_excerpt=(f"[判定] {note}\n" + resp.body[:340]),
+            matched=matched,
+            executed_at=now_iso(),
+        )

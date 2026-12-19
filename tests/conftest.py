@@ -95,6 +95,11 @@ def container(tmp_path):
         evidence_active_key_id="test-v1",
         signing_private_key=signing_private,
         signing_public_key=signing_public,
+        # v1.1.5：检测阶段请求同样计入每样本预算（规则 v3.0 §4.2）；通用夹具
+        # 跑的是全量检测器（单参数检测即约 46 次请求）+ 验证攻击，必然超过
+        # 正式实验的 50 次上限。这里放宽只为让"流水线/评测"类测试继续测它们
+        # 原本要测的东西；50 次上限与全阶段计入由 test_budget.py 专项覆盖。
+        max_attack_requests_per_target=200,
     )
     c = Container(settings)
     c.transport = vulnerable_site()

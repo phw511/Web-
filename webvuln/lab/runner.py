@@ -39,7 +39,12 @@ def run_lab_evaluation(out_dir: str, db_path: str | None = None,
     db_path = db_path or os.path.join(out_dir, "lab.db")
     evidence_dir = os.path.join(out_dir, "evidence")
 
-    settings = Settings(db_path=db_path, evidence_dir=evidence_dir)
+    # v1.1.5：离线靶场是"5 类漏洞 × 5 个参数"的回归基准（实测约 214 次 HTTP），
+    # 不是跨组对照的正式样本（每样本 50 次、全阶段计入，见规则 v3.0 §4.2）。
+    # 若不显式放宽，检测阶段就会在 50 次上限处停扫，靶场回归失去意义；
+    # 因此这里为靶场基准单独配置请求上限，并在报告的生效范围里如实体现。
+    settings = Settings(db_path=db_path, evidence_dir=evidence_dir,
+                        max_attack_requests_per_target=400)
     key_file = None
     if with_crypto:
         settings, key_file = _with_demo_keys(settings, out_dir)

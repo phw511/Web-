@@ -6,22 +6,32 @@
 
 四条不可违反的约束：
 1. 低危函数由 Agent 自动放行（证据记 `system(auto)` 审批）；中高危只产出审批单；
-2. 时长与轮次预算在本层强制：超限即停，状态 `stopped_budget` 并留痕；
-   请求数与并发属于单次攻击的约束，由出口/执行器强制，本层只负责如实上抛；
-3. Agent 找不到白名单函数时挂起该候选（正常过渡态），不让整次扫描崩掉；
+2. 时长、轮次与请求预算在本层/出口强制：超限即停，状态 `stopped_budget` 并留痕；
+   v1.1.5 起任意一项超限都停止本次扫描（该样本未走完 → 对外 INCOMPLETE）；
+3. Agent 找不到白名单函数时挂起该候选（v1.1.5：挂起 → 结论 INCOMPLETE）；
 4. 任何未预期异常都把扫描标记 `failed` 并留痕，避免"永远 running"的僵尸扫描。
+
+v1.1.5（跨组对照冻结项）：
+- 模型失败（服务不可用/额度不足/输出不合规/剩余时间不足）→ 中止当前轮并落
+  `INCOMPLETE` 结论，**不降级为规则 Agent 计入主对照**；
+- 每次模型调用/缓存命中写 `llm_call` 证据（含 Token、耗时）；
+- Agent 的"不验证（reject）"决策不执行攻击、结论落 REJECTED（对外 NOT_CONFIRMED）；
+- 人工审批期间暂停墙钟计时并单列人工耗时（决策 → 审批时间戳）。
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from webvuln.contracts.agent import (
-    AgentDecisionError, DecisionAgent, DecisionContext,
+    AgentDecisionError, DecisionAgent, DecisionContext, DecisionIncompleteError,
 )
-from webvuln.contracts.attack import AttackExecutorContract, AttackRegistry
+from webvuln.contracts.attack import (
+    REJECT_FUNCTION, AttackExecutorContract, AttackRegistry,
+)
 from webvuln.contracts.authz import AuthorizationError, Authorizer
 from webvuln.contracts.budget import (
-    KIND_ROUNDS, KIND_TIME, BudgetExceeded, BudgetGuardContract,
+    BudgetExceeded, BudgetGuardContract, current_scan_id,
 )
 from webvuln.contracts.detector import DetectorEngineContract
 from webvuln.contracts.discovery import DiscoveryContract
@@ -36,6 +46,7 @@ from webvuln.models.schemas import (
 STATUS_RUNNING = "running"
 STATUS_FINISHED = "finished"
 STATUS_STOPPED_BUDGET = "stopped_budget"
+STATUS_INCOMPLETE = "incomplete"   # v1.1.5：模型侧失败中止当前样本（该样本未走完）
 STATUS_FAILED = "failed"
 
 
@@ -53,6 +64,7 @@ class ScanService:
         budget: Optional[BudgetGuardContract] = None,
         signer: Optional[ConclusionSigner] = None,
         discovery: Optional[DiscoveryContract] = None,
+        vuln_scope: Optional[list[str]] = None,
     ):
         self.scans = scans
         self.conclusions = conclusions
@@ -64,6 +76,8 @@ class ScanService:
         self.registry = registry
         self.budget = budget
         self.discovery = discovery
+        # 生效的检测范围（空列表 = 全量）；由组合根从 WEBVULN_VULN_SCOPE 解析
+        self.vuln_scope = list(vuln_scope or [])
         # 签署器独立注入：签名能力不该藏在证据存储里（存储只负责存）
         self.signer = signer or getattr(evidence, "signer", None)
 
@@ -79,12 +93,15 @@ class ScanService:
         self.scans.create_scan(scan_id, target_id, username)
         self.evidence.append(scan_id, "scan_start", {
             "target_id": target_id, "url": target.url, "by": username,
+            "vuln_scope": list(self.vuln_scope),
         })
 
         candidates_count = 0
         detector_faults: list = []      # 检测器自身异常（健康项 4.3），随结果返回
-        executed = pending = suspended = 0
+        executed = pending = suspended = incomplete = rejected = 0
+        incomplete_error: DecisionIncompleteError | None = None
         discovered: list = []
+        token = current_scan_id.set(scan_id)
         try:
             self._check_time("发现启动", scan_id)
             if self.discovery is not None:
@@ -96,6 +113,10 @@ class ScanService:
 
             self._check_time("检测启动", scan_id)
             candidates = self.engine.run(target, scan_id, discovered)
+            if self.vuln_scope:
+                # 检测引擎已按范围跳过无关检测器；这里再兜一层，防止实现层漏筛
+                candidates = [c for c in candidates
+                              if c.vuln_type.value in self.vuln_scope]
             candidates_count = len(candidates)
 
             # 健康项 4.3：检测器自身异常 → 写完证据链再继续。
@@ -105,9 +126,8 @@ class ScanService:
             for fault in detector_faults:
                 self.evidence.append(scan_id, "detector_fault", fault)
 
-            for cand in candidates:
+            for index, cand in enumerate(candidates, start=1):
                 self._check_time("逐个候选决策前", scan_id)
-                self._check_round(scan_id)   # 轮次上限：超限即停，已处理部分保留
                 self.scans.add_candidate(cand)
                 context = DecisionContext(
                     request_url=cand.endpoint,
@@ -118,16 +138,62 @@ class ScanService:
                     response_excerpt=cand.response_excerpt or "",
                     response_status=cand.response_status,
                     claim=cand.claim,
+                    scan_id=scan_id,
+                    deadline_monotonic=(
+                        self.budget.deadline_monotonic(scan_id)
+                        if self.budget is not None else None
+                    ),
                 )
                 try:
                     decision = self.agent.decide(cand, self.registry, context)
+                except BudgetExceeded:
+                    self._drain_llm_traces(scan_id)
+                    raise
+                except DecisionIncompleteError as exc:
+                    # v1.1.5：模型失败/输出不合规/剩余时间不足 → 中止当前样本
+                    # （规则 4.2：达到上限或出错即停止该样本，只记该样本未完成），
+                    # 当前候选落 INCOMPLETE，未处理候选不再下发；不降级规则 Agent。
+                    self._drain_llm_traces(scan_id)
+                    self.evidence.append(scan_id, "candidate_incomplete", {
+                        "candidate_id": cand.id,
+                        "vuln_type": cand.vuln_type.value,
+                        "kind": exc.kind,
+                        "reason": exc.reason,
+                    })
+                    self._conclude(
+                        cand, CandidateState.INCOMPLETE, EvidenceLevel.OBSERVED,
+                        decided_by="agent:llm-incomplete", note=exc.reason,
+                    )
+                    incomplete += 1
+                    incomplete_error = exc
+                    break
                 except AgentDecisionError as exc:
+                    # 无匹配白名单函数等：候选挂起。v3.1 2.5：挂起/中断 → 未完成
+                    self._drain_llm_traces(scan_id)
                     suspended += 1
                     self.evidence.append(scan_id, "candidate_suspended", {
                         "candidate_id": cand.id,
                         "vuln_type": cand.vuln_type.value,
                         "reason": str(exc),
                     })
+                    self._conclude(
+                        cand, CandidateState.INCOMPLETE, EvidenceLevel.OBSERVED,
+                        decided_by="agent:suspended", note=str(exc),
+                    )
+                    continue
+
+                self._drain_llm_traces(scan_id)
+
+                if decision.function_name == REJECT_FUNCTION:
+                    # "不验证"决策：不执行攻击、不占攻击请求；结论落 REJECTED
+                    self.scans.add_decision(decision, "none")
+                    self.evidence.append(scan_id, "decision", decision.model_dump())
+                    self._conclude(
+                        cand, CandidateState.REJECTED, EvidenceLevel.OBSERVED,
+                        decided_by="agent:" + decision.decision_source + "-reject",
+                        note=decision.reason,
+                    )
+                    rejected += 1
                     continue
 
                 meta = self.registry.get(decision.function_name).meta
@@ -149,53 +215,103 @@ class ScanService:
                     })
                     pending += 1
 
+            if incomplete_error is not None:
+                self.evidence.append(scan_id, "scan_incomplete", {
+                    "kind": incomplete_error.kind,
+                    "reason": incomplete_error.reason,
+                    "processed_candidates": index,
+                    "remaining_candidates": max(0, candidates_count - index),
+                })
+            if pending > 0 and self.budget is not None:
+                # 等待人工审批：暂停墙钟计时（v3.0 §4）
+                self.budget.pause_scan(scan_id)
+
         except BudgetExceeded as exc:
+            self._drain_llm_traces(scan_id)
             self._record_budget_exceeded(scan_id, exc)
-            if exc.kind in (KIND_TIME, KIND_ROUNDS):
-                # 编排层可控的两项：停止扫描，如实留痕，不抛给调用方
-                self.scans.set_status(scan_id, STATUS_STOPPED_BUDGET)
-                return self._result(scan_id, candidates_count, executed, pending,
-                                    suspended, str(exc), STATUS_STOPPED_BUDGET,
-                                    detector_faults=len(detector_faults))
-            # 请求数/并发：属于"某条攻击被出口/执行器拦下"，必须上抛，不能静默
-            self.scans.set_status(scan_id, STATUS_FAILED)
-            raise
+            # v3.0 §4.2：达到任一上限立即停止该样本（不把异常抛成整次实验失败）
+            self.scans.set_status(scan_id, STATUS_STOPPED_BUDGET)
+            if pending > 0 and self.budget is not None:
+                self.budget.pause_scan(scan_id)
+            return self._result(
+                scan_id, candidates_count, executed, pending, suspended,
+                str(exc), STATUS_STOPPED_BUDGET,
+                detector_faults=len(detector_faults),
+                incomplete=incomplete, rejected=rejected,
+            )
         except Exception as exc:
+            self._drain_llm_traces(scan_id)
             self.scans.set_status(scan_id, STATUS_FAILED)
             self.evidence.append(scan_id, "scan_failed", {
                 "error": f"{type(exc).__name__}: {exc}",
             })
             raise
+        finally:
+            current_scan_id.reset(token)
+
+        if incomplete_error is not None:
+            # 该样本因模型侧失败未走完：对外记 INCOMPLETE（评测层按未完成计）
+            self.scans.set_status(scan_id, STATUS_INCOMPLETE)
+            return self._result(scan_id, candidates_count, executed, pending,
+                                suspended, "", STATUS_INCOMPLETE,
+                                detector_faults=len(detector_faults),
+                                incomplete=incomplete, rejected=rejected)
 
         self.scans.set_status(scan_id, STATUS_FINISHED)
         return self._result(scan_id, candidates_count, executed, pending,
                             suspended, "", STATUS_FINISHED,
-                            detector_faults=len(detector_faults))
+                            detector_faults=len(detector_faults),
+                            incomplete=incomplete, rejected=rejected)
 
     # -------------------------------------------------------- 人工审批后续跑（中高危）
     def execute_approved(self, actor: str, decision_id: str, action: str,
                          reason: str, actor_role: Optional[str] = None) -> Conclusion:
         decision = self._get_pending_decision(decision_id)
         cand = self.scans.get_candidate(decision["candidate_id"])
-        scan = self.scans.get_scan(cand["scan_id"])
-        target = self.authorizer.get_target(scan["target_id"])
+        scan_id = cand["scan_id"]
+        target = self.authorizer.get_target(self.scans.get_scan(scan_id)["target_id"])
         # 分级放行的判定只在授权层一份；此处只透传角色（不传则视为内部调用）
         if actor_role is not None:
             self.authorizer.assert_approval_allowed(actor_role, decision["risk_level"])
+
+        wait_seconds = _elapsed_since(decision.get("created_at"))
+        if self.budget is not None:
+            # 审批等待暂停计时 → 恢复时把暂停时长补回截止时刻；人工耗时单独记录
+            self.budget.resume_scan(scan_id)
+            self.budget.record_approval_time(scan_id, wait_seconds)
+
         approval = self.authorizer.record_attack_approval(actor, decision_id, action, reason)
-        self.evidence.append(cand["scan_id"], "approval", approval.model_dump())
-        if action == "reject":
-            return self._conclude(cand, CandidateState.INCONCLUSIVE,
-                                  EvidenceLevel.OBSERVED,
-                                  decided_by=f"human-reject:{actor}",
-                                  note="人工否决攻击验证，结论如实标注证据不足")
-        return self._execute_and_conclude(cand["scan_id"], target, cand,
-                                          AttackDecision(**{
-                                              k: decision[k] for k in
-                                              ("id", "candidate_id", "function_name",
-                                               "reason", "expected_result",
-                                               "decision_source", "cache_hit")
-                                          }))
+        self.evidence.append(scan_id, "approval", {
+            **approval.model_dump(),
+            "manual_wait_seconds": round(wait_seconds, 3),
+        })
+        token = current_scan_id.set(scan_id)
+        try:
+            if action == "reject":
+                conclusion = self._conclude(
+                    cand, CandidateState.INCONCLUSIVE, EvidenceLevel.OBSERVED,
+                    decided_by=f"human-reject:{actor}",
+                    note="人工否决攻击验证，结论如实标注证据不足",
+                )
+            else:
+                self._check_time("审批后执行", scan_id)
+                conclusion = self._execute_and_conclude(
+                    scan_id, target, cand, AttackDecision(**{
+                        k: decision[k] for k in
+                        ("id", "candidate_id", "function_name", "reason",
+                         "expected_result", "decision_source", "cache_hit")
+                    }),
+                )
+        finally:
+            current_scan_id.reset(token)
+
+        # 同一扫描还有待审批决策 → 继续暂停计时
+        if self.budget is not None:
+            more = [d for d in self.scans.pending_decisions()
+                    if d["scan_id"] == scan_id]
+            if more:
+                self.budget.pause_scan(scan_id)
+        return conclusion
 
     # -------------------------------------------------------------------- 结论签署
     def sign_conclusion(self, actor: str, conclusion_id: str, note: str) -> None:
@@ -208,7 +324,7 @@ class ScanService:
             # 而疑似的定义就是"证据不足以下这个判断"（D3）。
             raise AuthorizationError(
                 "仅 CONFIRMED/REJECTED 结论可签署"
-                "（SUSPECTED/INCONCLUSIVE 不签署，计划书 5.3）"
+                "（SUSPECTED/INCONCLUSIVE/INCOMPLETE 不签署，计划书 5.3）"
             )
         signed_at = now_iso()
         signature = key_id = payload_hash = ""
@@ -249,20 +365,25 @@ class ScanService:
         if self.budget is not None:
             self.budget.check_time(phase, scan_id)
 
-    def _check_round(self, scan_id: str | None = None) -> None:
-        if self.budget is not None:
-            self.budget.check_round(scan_id)
-
     def _record_budget_exceeded(self, scan_id: str, exc: BudgetExceeded) -> None:
         self.evidence.append(scan_id, "budget_exceeded", {
             "kind": exc.kind, "limit": exc.limit, "reason": str(exc),
             "budget": self.budget.snapshot(scan_id) if self.budget else {},
         })
 
+    def _drain_llm_traces(self, scan_id: str) -> None:
+        """把 Agent 累计的模型调用/缓存命中留痕写成 `llm_call` 证据。"""
+        drain = getattr(self.agent, "drain_traces", None)
+        if not callable(drain):
+            return
+        for trace in drain() or []:
+            self.evidence.append(scan_id, "llm_call", trace)
+
     @staticmethod
     def _result(scan_id: str, candidates: int, executed: int, pending: int,
                 suspended: int, stopped: str, status: str,
-                detector_faults: int = 0) -> dict:
+                detector_faults: int = 0, incomplete: int = 0,
+                rejected: int = 0) -> dict:
         return {
             "scan_id": scan_id,
             "candidates": candidates,
@@ -270,6 +391,8 @@ class ScanService:
             "auto_executed": executed,
             "pending_approval": pending,
             "suspended": suspended,
+            "incomplete": incomplete,
+            "rejected": rejected,
             "budget_stopped": stopped,      # 未触发时为空串，调用方无需做 key 判断
             "status": status,
         }
@@ -294,7 +417,6 @@ class ScanService:
         # v1.1.0 结论语义修正（P0）：验证攻击"未复现"不等于"漏洞不存在"。
         # 载荷不适配、页面动态、WAF 干预都会让 matched=False，这些都不是否证
         # 证据，只能标 INCONCLUSIVE（证据不足，按计划书 5.3 不签署）。
-        # 原实现直接标 REJECTED，把"没打中"当成"已排除"，是过度断言。
         #
         # v1.1.1（D3）：证据指向漏洞但缺关键一步（如单身份下的对象引用差异）
         # 时落 SUSPECTED。它与 INCONCLUSIVE 的区别是"差什么"：前者差的是
@@ -334,7 +456,20 @@ class ScanService:
 
 CANDIDATE_FIELDS = ("id", "scan_id", "target_id", "vuln_type", "endpoint",
                     "parameter", "claim", "detector", "created_at",
-                    "endpoint_params")
+                    "endpoint_params", "evidence_strength")
+
+
+def _elapsed_since(created_at: str | None) -> float:
+    """从 ISO 时间戳算到现在的秒数；解析失败按 0 计（不因旧数据阻断审批）。"""
+    if not created_at:
+        return 0.0
+    try:
+        started = datetime.fromisoformat(str(created_at))
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - started).total_seconds())
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _attack_base(target: TargetRegistration, candidate: FindingCandidate) -> HttpSpec:

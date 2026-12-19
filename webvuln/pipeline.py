@@ -4,10 +4,11 @@
 新代码请直接用 `webvuln.application.scan_service.ScanService`。
 """
 from webvuln.application.scan_service import (  # noqa: F401
-    STATUS_FAILED, STATUS_FINISHED, STATUS_RUNNING, STATUS_STOPPED_BUDGET, ScanService,
+    STATUS_FAILED, STATUS_FINISHED, STATUS_INCOMPLETE, STATUS_RUNNING,
+    STATUS_STOPPED_BUDGET, ScanService,
 )
 
 Pipeline = ScanService
 
 __all__ = ["Pipeline", "ScanService", "STATUS_FAILED", "STATUS_FINISHED",
-           "STATUS_RUNNING", "STATUS_STOPPED_BUDGET"]
+           "STATUS_INCOMPLETE", "STATUS_RUNNING", "STATUS_STOPPED_BUDGET"]

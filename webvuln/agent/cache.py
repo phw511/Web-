@@ -1,20 +1,19 @@
-"""决策缓存 + LLM 失败时退回规则 Agent（"LLM 永不阻断扫描"）。
+"""决策缓存 + 模型失败中止当前轮（不降级规则 Agent，v1.1.5）。
 
 ## 职责边界
 
 - **缓存**：同一 (候选, 白名单, 模型, 证据) 只问一次模型。键是四元组的内容哈希，
   不是候选 id——同一份候选被重扫时应当命中，换了模型或换了证据就不该命中。
-- **兜底**：模型侧任何失败都退回离线规则 Agent。这条是刻意的产品取舍：扫描
-  不该因为模型限流、鉴权失效或网络抖动整轮失败（对比 4.3 那次"检测器异常不
-  得被当成未发现漏洞"，两者方向相反且都成立：检测失败会让结论失真，决策失败
-  只是少了一点判断力，规则 Agent 仍给出可执行的决策）。
-- **留痕**：兜底不是无声的。降级原因写进 `AttackDecision.reason`，随决策一起
-  落库、进证据链、进报告——"这条结论是规则给的，因为模型 429 了"必须可查。
-
-## 为什么不缓存兜底结果
-
-兜底结果不写缓存。缓存它等于把一次模型故障固定成 TTL 内的默认答案：故障恢复
-之后，同一批候选仍然会拿到规则决策，而看板上只会显示"命中缓存"。
+- **失败语义（v1.1.5，回执第二轮回执）**：模型不可用、额度不足、响应不合规或
+  剩余时间不足时，**不再自动回退规则 Agent**。此前 `_fallback` 会把失败悄悄
+  变成 `decision_source=rule` 继续执行并计入主对照，违反"模型失败/额度不足时
+  中止当前轮并记未完成、不降级规则 Agent 计入主对照"。现在模型侧任何失败都抛
+  `DecisionIncompleteError`，由编排层给当前候选落 `INCOMPLETE` 并保留已执行步骤
+  与中止原因；固定流程/规则 Agent 只作为独立对照运行。
+- **留痕**：每次实际模型调用（含失败尝试）与缓存命中的事件由 `drain_traces()`
+  交给编排层写成 `llm_call` 证据，字段为 model / attempt / prompt_tokens /
+  completion_tokens / latency_ms / cache_hit。
+- **不缓存失败**：失败不写缓存，故障恢复后同一候选会重新询问模型。
 """
 from __future__ import annotations
 
@@ -24,11 +23,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from webvuln.agent.llm_agent import LLMAgent
-from webvuln.agent.rule_agent import RuleAgent
 from webvuln.contracts.agent import (
-    AgentDecisionError, DecisionAgent, LLMProviderError,
+    AgentDecisionError, DecisionAgent, DecisionIncompleteError, LLMProviderError,
+    LLMTimeBudgetError, NoMatchingFunctionError,
 )
 from webvuln.contracts.attack import AttackRegistry
+from webvuln.contracts.budget import BudgetExceeded
 from webvuln.db.database import Database
 from webvuln.models.schemas import AttackDecision, FindingCandidate, uid
 
@@ -114,15 +114,37 @@ class SQLiteDecisionCache:
 
 
 class ResilientLLMAgent(DecisionAgent):
-    """带缓存与规则兜底的 LLM 决策 Agent。"""
+    """带缓存、调用留痕；模型失败中止当前轮（不降级规则 Agent）。"""
 
     decision_source = "llm"
 
-    def __init__(self, llm, db: Database, model: str, ttl: int = 3600) -> None:
-        self.agent = LLMAgent(llm)
+    def __init__(self, llm, db: Database, model: str, ttl: int = 3600,
+                 budget=None) -> None:
+        self.agent = LLMAgent(llm, budget=budget)
+        self.llm = llm
         self.cache = SQLiteDecisionCache(db, ttl)
         self.model = model
-        self.rule = RuleAgent()
+        self._pending_traces: list[dict] = []
+
+    def _cache_hit_trace(self) -> dict:
+        return {
+            "model": self.model,
+            "attempt": 0,
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "latency_ms": 0.0,
+            "cache_hit": True,
+            "status": "cache_hit",
+        }
+
+    def drain_traces(self) -> list[dict]:
+        """取出并清空调用留痕：缓存命中记录 + 适配器的每次尝试记录。"""
+        out = list(self._pending_traces)
+        self._pending_traces.clear()
+        drain = getattr(self.llm, "drain_calls", None)
+        if callable(drain):
+            out.extend(drain())
+        return out
 
     def decide(self, candidate: FindingCandidate, registry: AttackRegistry,
                context=None) -> AttackDecision:
@@ -131,26 +153,36 @@ class ResilientLLMAgent(DecisionAgent):
         if hit is not None:
             # 缓存里存的是一次完整的决策；id 与 cache_hit 属于"本次"而非"当时"，
             # 必须换掉，否则两条不同候选会共用同一个决策 id。
+            self._pending_traces.append(self._cache_hit_trace())
             return AttackDecision(**{**hit, "id": uid("dec"), "cache_hit": True})
 
         try:
             decision = self.agent.decide(candidate, registry, context)
-        except (AgentDecisionError, LLMProviderError) as exc:
-            # 已知的模型侧失败：输出不合规 / 服务不可用。降级是预期行为，不缓存。
-            return self._fallback(candidate, registry, context,
-                                  f"LLM 决策失败（{type(exc).__name__}：{exc}）")
-        except Exception as exc:            # noqa: BLE001 —— 唯一兜底点，见模块说明
-            # 未预期异常也兜底，但必须标出来：这类异常意味着代码缺陷，
-            # 无声吞掉会让"模型从不失败"成为假象。
-            return self._fallback(candidate, registry, context,
-                                  f"LLM 决策抛出未预期异常（{type(exc).__name__}：{exc}）")
+        except BudgetExceeded:
+            # 决策次数超限属于预算停止，不是模型故障：交给编排层停扫描留痕
+            raise
+        except LLMTimeBudgetError as exc:
+            raise DecisionIncompleteError(
+                f"模型调用中止（剩余时间不足）：{exc}", kind="time_budget",
+            ) from exc
+        except LLMProviderError as exc:
+            raise DecisionIncompleteError(
+                f"模型决策失败（{type(exc).__name__}：{exc}）", kind="model_failure",
+            ) from exc
+        except NoMatchingFunctionError as exc:
+            # 白名单缺该类函数：候选挂起 → INCOMPLETE，与"模型输出不好"分开留痕
+            raise DecisionIncompleteError(str(exc), kind="no_function") from exc
+        except AgentDecisionError as exc:
+            raise DecisionIncompleteError(
+                f"模型输出不合规（{type(exc).__name__}：{exc}）", kind="invalid_output",
+            ) from exc
+        except DecisionIncompleteError:
+            raise
+        except Exception as exc:  # noqa: BLE001 —— 未预期异常同样中止并留痕
+            raise DecisionIncompleteError(
+                f"模型决策抛出未预期异常（{type(exc).__name__}：{exc}）",
+                kind="unexpected",
+            ) from exc
 
         self.cache.put(key, decision)
-        return decision
-
-    def _fallback(self, candidate: FindingCandidate, registry: AttackRegistry,
-                  context, note: str) -> AttackDecision:
-        """退回规则决策，并把降级原因写进 reason（随决策落库留痕）。"""
-        decision = self.rule.decide(candidate, registry, context)
-        decision.reason = f"{note}，已降级为规则决策。规则给出的理由：{decision.reason}"
         return decision

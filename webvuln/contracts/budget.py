@@ -9,6 +9,14 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
+
+# 当前扫描上下文（v1.1.5）：出口是全局单例，但 HTTP 预算要按"样本×重复"
+# （在本平台即一次 scan）独立记账。编排层在扫描/审批执行期间设置本上下文，
+# 出口在记账时读取；跨线程/并发扫描互不串台。
+current_scan_id: ContextVar[str | None] = ContextVar(
+    "webvuln_current_scan_id", default=None,
+)
 
 # 超限种类：证据层 kind=budget_exceeded 的 payload 与测试断言共用这几个字面量
 KIND_TIME = "时长"
@@ -52,7 +60,35 @@ class BudgetGuardContract(ABC):
 
     @abstractmethod
     def charge_attack_request(self, target_url: str) -> None:
-        """攻击请求在唯一出口发包前记账；超限抛 BudgetExceeded(KIND_REQUESTS)。"""
+        """请求在唯一出口发包前记账；超限抛 BudgetExceeded(KIND_REQUESTS)。
+
+        历史名字保留兼容；v1.1.5 起检测/发现阶段请求同样经此计数。
+        """
+
+    def charge_request(self, target_url: str = "",
+                       scan_id: str | None = None) -> None:
+        """全阶段 HTTP 请求计数（v1.1.5）：默认委托旧方法，新实现应覆盖为按扫描记账。"""
+        self.charge_attack_request(target_url)
+
+    def remaining_seconds(self, scan_id: str | None = None) -> float | None:
+        """当前扫描剩余墙钟秒数；未登记/不设限时返回 None。"""
+        return None
+
+    def deadline_monotonic(self, scan_id: str | None = None) -> float | None:
+        """当前扫描的 monotonic 截止时刻；未登记/不设限时返回 None。"""
+        return None
+
+    def pause_scan(self, scan_id: str) -> None:
+        """进入等待人工审批：暂停计时（不设限实现为空操作）。"""
+        return None
+
+    def resume_scan(self, scan_id: str) -> float:
+        """恢复计时：把暂停时长补回截止时刻，返回补回的秒数。"""
+        return 0.0
+
+    def record_approval_time(self, scan_id: str, seconds: float) -> None:
+        """单列记录人工审批耗时（决策 → 审批时间戳）。"""
+        return None
 
     @abstractmethod
     def acquire_slot(self) -> None:

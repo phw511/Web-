@@ -35,7 +35,9 @@ class _NeverMatchesTransport:
 def _container(tmp_path, **over):
     settings = Settings(db_path=str(tmp_path / "app.db"),
                         evidence_dir=str(tmp_path / "evidence"),
-                        jwt_secret="t", **over)
+                        jwt_secret="t",
+                        # v1.1.5：全量检测器探测请求计入预算，本组用例不测预算
+                        max_attack_requests_per_target=200, **over)
     c = Container(settings)
     c.transport = _NeverMatchesTransport()
     c.gateway.transport = c.transport

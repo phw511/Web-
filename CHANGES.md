@@ -1,5 +1,112 @@
 # 变更清单
 
+## v1.1.5（2026-12-19）：补齐回执 v3.1 承诺（LLM 四条款 + 规则 v3.0 预算/四态/统计/范围开关）
+
+> 基准：v1.1.4（commit `d8ec51d`）+ 回执《关于〈跨组对照实验规则 v3.0〉的 B 组第二轮回执（合并稿 v3.1）》。
+> 目标：把回执承诺但代码未实现的部分一次补齐，形成可当冻结版交换哈希的版本。
+> 实测：`python -m pytest -q` → **393 passed, 1 skipped, 0 failed**（Python 3.13.12 / Windows，
+> 40 个测试文件 / 394 用例；1 skipped 为 scipy 未安装时跳过的可选交叉校验）；
+> `lab-eval --out <dir> --with-crypto`：TP=5 / FP=0 / FN=0 / TN=10，`expected_match=true`，
+> `record_count=33`、`encrypted_records=33/33`、签名验签通过，F1=100%、特异度=100%、
+> 完成率=100%，Recall 95% CI [56.55%, 100%]；
+> `sim-demo --out <dir>`：auto_executed=2、status=finished，findings=2。
+> 命令：`python -m pytest -q`、`python -m webvuln.cli lab-eval --out <dir> --with-crypto`、
+> `python -m webvuln.cli sim-demo --out <dir>`。
+
+### 一、LLM 四条款（回执 §4 / 规则 §6）
+
+- **3 次尝试 · 2s→4s**：`Settings.llm_max_retries` 默认 2（总尝试 3 次）、
+  `llm_retry_backoff_seconds` 默认 2（`2.0 * 2**attempt` → 等待 2s、4s）；
+  `openai_llm` 每次失败尝试写一条调用记录，`attempt` 从 1 递增。
+- **单次输出上限 1024 Token**：请求体新增 `max_tokens=1024`；响应 `finish_reason=length`
+  按截断判为不合规输出，直接抛 `LLMProviderError`（不重试），调用记录 `status=invalid_output`。
+- **剩余墙钟不足 30 秒不重试**：`complete_with_deadline(prompt, deadline)` 在发起前/重试前检查
+  剩余时间；不足 30s（`llm_min_retry_remaining_seconds`）抛 `LLMTimeBudgetError`（`LLMProviderError`
+  子类），当场中止；单次 socket 超时取 `min(30, remaining)`；剩余已耗尽时不发任何请求。
+- **调用留痕 `llm_call`**：`OpenAICompatibleLLM.call_log` / `drain_calls()` 记录
+  `model / attempt / prompt_tokens / completion_tokens / latency_ms / cache_hit / status`；
+  编排层每次决策后（含缓存命中 `status=cache_hit, attempt=0`）写成 `llm_call` 证据事件。
+
+### 二、模型失败语义：中止当前样本记 INCOMPLETE，不再降级规则 Agent（回执 §4、§5 / 规则 §4.2）
+
+- `ResilientLLMAgent` 删除 `_fallback` 与规则 Agent 兜底；模型不可用/额度不足/超时中止/输出不合规/
+  未预期异常统一抛 `DecisionIncompleteError(reason, kind)`：
+  `kind ∈ {model_failure, invalid_output, time_budget, unexpected}`；
+  白名单缺该类函数单独抛 `NoMatchingFunctionError`（`AgentDecisionError` 子类）→ `kind=no_function`。
+- `ScanService` 捕获 `DecisionIncompleteError`：当前候选结论落 `INCOMPLETE`（`decided_by=agent:llm-incomplete`），
+  写 `candidate_incomplete` 与 `scan_incomplete` 证据（保留已执行步骤、中止原因、未处理候选数），
+  **立即停止当前样本**、不再对后续候选调用模型；扫描状态新增 `incomplete`，
+  评测层把该状态与 `stopped_budget`/`failed` 同等视为"流程未走完"——
+  未匹配到结论的真值样本也记 `INCOMPLETE`（而不是被误记为未确认）。
+- 规则 Agent 路径保留：无匹配白名单函数 → 候选 `INCOMPLETE`（`decided_by=agent:suspended`）。
+- 规则 Agent 作为**独立对照**保留（`agent_mode=rule`），不参与 LLM 主对照的失败降级。
+
+### 三、决策项 `reject`（不验证）
+
+- 新增 `REJECT_FUNCTION = "reject"`；LLM 输出 `{"function_name":"reject", ...}`（提示词已列出该选项）
+  或选择白名单外函数的仍判失败，只有显式 `reject` 才合法。
+- 命中 reject：不执行攻击、不消耗攻击请求，`decisions` 记录 `function_name=reject`，结论落
+  `REJECTED`（对外映射 `NOT_CONFIRMED`，来源 `agent:<source>-reject`），结果计数新增 `rejected`。
+
+### 四、预算重构（规则 §4.1 / §4.2）
+
+- **全阶段 HTTP 计数**：`EgressGateway.send()`（检测/发现探测）与 `send_attack()` 共用
+  `budget.charge_request()`，统一在唯一出口记账；`DetectorEngine` 捕获 `BudgetExceeded` 直接上抛，
+  不再当作检测器故障吞掉。
+- **按样本（扫描）隔离**：`BudgetGuard` 新增 `_ScanBudget`（请求、轮次、暂停、人工耗时各自成桶）；
+  `contextvars.ContextVar current_scan_id` 让全局出口按当前扫描归属；未登记扫描时退回旧按目标口径
+  以兼容独立出口单测；被拦在出口的请求不计数（`requests_used` 只统计真正发出的请求）。
+- **决策次数按实际模型调用计**：`LLMAgent.decide` 在真正调用模型前 `check_round`（缓存命中在
+  `ResilientLLMAgent` 提前返回，不计）；`RuleAgent` 一轮决策计 1 次。
+- **审批暂停计时**：中危候选进入人工审批时 `pause_scan()`；`execute_approved()` 中
+  `resume_scan()` 把暂停时长补回截止时刻，并把 decision→审批时间差记入
+  `approval_wait_seconds`，`approval` 证据附 `manual_wait_seconds`；同一扫描仍有待审批则继续暂停。
+- 超限处理统一为**停止该样本**：状态 `stopped_budget`、留 `budget_exceeded` 证据
+  （含 `snapshot`：`requests_used / rounds_used / paused_seconds / approval_wait_seconds`），
+  不再把 `BudgetExceeded` 抛成整次请求失败。
+
+### 五、范围开关 `WEBVULN_VULN_SCOPE`
+
+- `Settings.vuln_scope` 默认空（全量）；`vuln_scope_types()` 逗号分隔、小写去空白、保序去重；
+  组合根对照 `VulnType` 校验，未知类型 raise `ValueError`（装配期失败）；
+  正式实验设 `sqli,lfi,idor,config`。
+- `DetectorEngine(allowed_types=...)` 跳过 `vuln_types` 无交集的检测器（不耗预算）；
+  `ScanService` 再按范围过滤一层候选；`scan_start` 证据与报告摘要/文本均输出生效范围。
+
+### 六、外部四态、评测与统计（规则 §7 / §8）
+
+- `CandidateState.INCOMPLETE`；`ExternalStatus` 与 `external_status_of()`：
+  CONFIRMED+conditional → INCONCLUSIVE；CONFIRMED → CONFIRMED；SUSPECTED/INCONCLUSIVE → INCONCLUSIVE；
+  INCOMPLETE/无结论 → INCOMPLETE；REJECTED → NOT_CONFIRMED。
+- `application/statistics.py`（纯 Python，无新增依赖）：`wilson_interval`（95% CI，分母 0 返回 None）、
+  `mcnemar_exact`（双侧精确二项，n=0 时 p=1.0）、`mcnemar_from_pairs`、
+  `aggregate_external_status`（三次重复取众数，平票保守序 INCOMPLETE > INCONCLUSIVE > NOT_CONFIRMED > CONFIRMED）。
+- `EvaluationService.evaluate()` 重写为逐样本四态口径：输出 `per_sample`、四态计数与比例、
+  F1 / SPECIFICITY / COMPLETION、四项比例指标的 Wilson CI（`PRECISION_CI` 等）、
+  `by_category`（按 `vuln_type` 分组同套指标），保留旧字段并对 `unmatched_confirmed` 单列；
+  3 次重复聚合 `evaluate_repeats()`；配对 McNemar `compare()`。
+- 报告：finding 新增 `external_status` 列；摘要新增 `vuln_scope`、生效范围行与新指标行
+  （召回率 CI、F1、特异度、完成率、未完成），`MEASURED_METRICS` 同步扩充。
+
+### 七、白名单扩充：4 类各 ≥2 个攻击函数
+
+- `sqli_error_probe`（LOW，1 次只读 GET，报错特征判定，与检测器共用 `error_keyword_verdict`）；
+- `lfi_sensitive_file_probe`（MEDIUM，1 次只读 GET，`../../../../etc/shadow` + 口令文件特征）；
+- `idor_access_probe`（LOW，原身份 1 次 + 第二身份重放 2 次；无 B 身份/请求失败/不稳定 → 疑似，
+  B 401/403 或拒绝措辞 → 不命中，B 200 且与原身份逐字节一致 → 命中）；
+- `config_directory_listing_probe`（LOW，1 次只读 GET 候选父目录，200 且命中 `Index of /` 等特征）。
+
+### 八、已知边界（如实记录）
+
+- 默认全量检测器在单参数上检测阶段约 46 次 HTTP 请求，叠加验证攻击会超过正式实验的 50 次上限——
+  这正是规则"全阶段计入、达到上限即停止该样本"的预期结果，正式实验须设 `WEBVULN_VULN_SCOPE=sqli,lfi,idor,config`
+  （单参数约 24 次检测 + 验证，实测 ≤50）；离线靶场 `lab-eval`（5 类 × 5 参数、约 214 次请求）
+  在 `lab/runner.py` 中显式放宽到 400 次，仅作回归基准。
+- `lab/target.py` 与真值表仍把 `/.git/HEAD` 归为 `config`（范围开关开启后它属于 `config`，不受影响）。
+- `evaluate_repeats()` / `compare()` 每次调用都会写 `evaluation_runs` 记录（与既有 `evaluate()` 一致）。
+- 回执 v3.1 §4 表格"最多 1 次重试 / 最多 2 次尝试"与"2 秒→4 秒"存在文字矛盾；按用户确认口径实现为
+  **最多 3 次尝试（2 次自动重试）、等待 2s 再 4s**（`max_retries=2`），回执文字需同步修订。
+
 ## v1.1.4（2026-12-16）：安全审计 10 条整改 + 2 条代码质量遗留
 
 > 基准：`Web--main (2).zip`（安全审计 10 条 + 审查遗留 `protection.py` 风格、`test_lab_end_to_end.py:70` 写死断言）。

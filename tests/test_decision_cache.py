@@ -1,4 +1,4 @@
-"""决策缓存与规则兜底：键的稳定性、TTL、命中标记、降级留痕。
+"""决策缓存与模型失败语义：键的稳定性、TTL、命中标记、调用留痕。
 
 这组测试的重点不是"缓存能存能取"，而是三处容易悄悄出错的语义：
 
@@ -6,8 +6,9 @@
    不该换键。键太粗会把 A 候选的决策答给 B 候选，键太细会让缓存永远不命中。
 2. **命中的边界**：命中回来的决策必须换掉 `id`（否则两条候选共用一个决策
    id），并标 `cache_hit=True`。
-3. **降级必须留痕**：模型挂了退回规则决策是设计，但"为什么退"必须写进
-   `reason`——否则看板上只有一条 "rule" 决策，没人知道模型刚刚 429 过。
+3. **模型失败不降级**（v1.1.5，回执第二轮回执）：模型不可用/额度不足/输出
+   不合规/未预期异常一律抛 `DecisionIncompleteError`，由编排层把该候选记
+   INCOMPLETE，不再悄悄退回规则 Agent 计入主对照；失败结果不写缓存。
 """
 from __future__ import annotations
 
@@ -149,44 +150,62 @@ def test_hits_counter_increments(tmp_path):
     assert db.one("SELECT hits FROM decision_cache WHERE cache_key=?", ("k",))["hits"] == 2
 
 
-# --------------------------------------------------------------- 降级与留痕
-def test_provider_failure_falls_back_to_rule_with_note(tmp_path):
+# --------------------------------------------------------------- 模型失败语义（v1.1.5）
+def test_provider_failure_raises_incomplete_not_rule_fallback(tmp_path):
+    """模型不可用/额度不足 → 中止当前轮记 INCOMPLETE，不降级规则 Agent。"""
+    from webvuln.contracts.agent import DecisionIncompleteError
+
     llm = BrokenLLM()
     agent = _agent(tmp_path, llm)
-    decision = agent.decide(_candidate(), default_registry())
+    with pytest.raises(DecisionIncompleteError) as excinfo:
+        agent.decide(_candidate(), default_registry())
 
-    assert decision.decision_source == "rule"
-    assert decision.cache_hit is False
-    assert "LLM 决策失败" in decision.reason
-    assert "429" in decision.reason, "降级原因要能定位到具体故障"
+    assert excinfo.value.kind == "model_failure"
+    assert "429" in excinfo.value.reason, "中止原因要能定位到具体故障"
     assert len(llm.prompts) == 1
 
 
 def test_unexpected_exception_is_labelled_not_hidden(tmp_path):
+    from webvuln.contracts.agent import DecisionIncompleteError
+
     agent = _agent(tmp_path, BuggyLLM())
-    decision = agent.decide(_candidate(), default_registry())
-    assert decision.decision_source == "rule"
-    assert "未预期异常" in decision.reason
-    assert "KeyError" in decision.reason
+    with pytest.raises(DecisionIncompleteError) as excinfo:
+        agent.decide(_candidate(), default_registry())
+    assert excinfo.value.kind == "unexpected"
+    assert "KeyError" in excinfo.value.reason
 
 
-def test_fallback_is_not_cached(tmp_path):
-    """兜底结果不写缓存：否则一次故障会被固定成 TTL 内的默认答案。"""
+def test_failure_is_not_cached(tmp_path):
+    """失败结果不写缓存：否则一次故障会被固定成 TTL 内的"默认答案"。"""
+    from webvuln.contracts.agent import DecisionIncompleteError
+
     llm = BrokenLLM()
     agent = _agent(tmp_path, llm)
     candidate = _candidate()
-    agent.decide(candidate, default_registry())
-    agent.decide(candidate, default_registry())
-    assert len(llm.prompts) == 2, "第二次仍然应该问模型（说明没命中兜底缓存）"
+    for _ in range(2):
+        with pytest.raises(DecisionIncompleteError):
+            agent.decide(candidate, default_registry())
+    assert len(llm.prompts) == 2, "第二次仍然应该问模型（说明没命中/没写入失败缓存）"
     assert agent.cache.get(cache_key(candidate, default_registry(),
                                      "deepseek-chat")) is None
 
 
-def test_rule_agent_without_whitelist_still_raises(tmp_path):
-    """没有可用攻击函数时，兜底也不能凭空造一个决策。"""
-    from webvuln.contracts.agent import AgentDecisionError
+def test_missing_whitelist_function_is_incomplete_not_fabricated(tmp_path):
+    """白名单缺该类攻击函数：候选挂起 → INCOMPLETE（kind=no_function），不凭空造决策。"""
+    from webvuln.contracts.agent import DecisionIncompleteError
     from webvuln.contracts.attack import AttackRegistry
 
     agent = _agent(tmp_path, BrokenLLM())
-    with pytest.raises(AgentDecisionError):
+    with pytest.raises(DecisionIncompleteError) as excinfo:
         agent.decide(_candidate(), AttackRegistry())
+    assert excinfo.value.kind == "no_function"
+
+
+def test_invalid_model_output_is_incomplete(tmp_path):
+    """模型输出不是合法 JSON：记 INCOMPLETE（kind=invalid_output），不降级规则。"""
+    from webvuln.contracts.agent import DecisionIncompleteError
+
+    agent = _agent(tmp_path, ScriptedLLM(["not-json"]))
+    with pytest.raises(DecisionIncompleteError) as excinfo:
+        agent.decide(_candidate(), default_registry())
+    assert excinfo.value.kind == "invalid_output"

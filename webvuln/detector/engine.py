@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 from webvuln.authz.egress import EgressGateway
+from webvuln.contracts.budget import BudgetExceeded
 from webvuln.contracts.detector import BaseDetector, DetectorEngineContract
 from webvuln.models.schemas import FindingCandidate, HttpSpec, TargetRegistration
 
 
 class DetectorEngine(DetectorEngineContract):
-    def __init__(self, gateway: EgressGateway, detectors: list[BaseDetector]):
+    def __init__(self, gateway: EgressGateway, detectors: list[BaseDetector],
+                 allowed_types: set[str] | frozenset[str] | None = None):
         self.gateway = gateway
         self.detectors = detectors
+        # v1.1.5：范围开关。None/空=全量；否则只跑 vuln_types 有交集的检测器，
+        # 避免实验范围外的检测器白耗每样本 50 次 HTTP 预算。
+        self.allowed_types = set(allowed_types) if allowed_types else None
         # 本次扫描里"检测器自身异常"的记录（健康项 4.3）。
         # 检测器内部只兜出口/传输失败，其余异常冒到这里统一留痕，
         # 再做"跳过该检测器、继续其余检测器"的处置。
@@ -43,8 +48,15 @@ class DetectorEngine(DetectorEngineContract):
         out: list[FindingCandidate] = []
         for base in specs:
             for detector in self.detectors:
+                if self.allowed_types:
+                    types = {vt.value for vt in getattr(detector, "vuln_types", ())}
+                    if types and not (types & self.allowed_types):
+                        continue
                 try:
                     out.extend(detector.detect(self.gateway, target, base, scan_id))
+                except BudgetExceeded:
+                    # 每样本预算超限必须立刻向上冒，不能被当成"检测器故障"吞掉
+                    raise
                 except Exception as exc:  # noqa: BLE001 — 全仓唯一一处，且必须留痕
                     # 这里是"宁可记下来也不要静默吞掉"的最后一道：
                     # 不记的话，检测器写错一个属性名就会永久变成"该参数安全"。

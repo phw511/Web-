@@ -39,7 +39,7 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.1.4"
+    app_version: str = "1.1.5"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300
@@ -58,9 +58,17 @@ class Settings:
     llm_api_key: str = ""
     llm_model: str = DEFAULT_LLM_MODEL
     llm_timeout_seconds: int = 30
-    llm_max_retries: int = 1
+    # v1.1.5（回执 §4）：3 次尝试·首次重试等 2s→第二次等 4s；单次输出上限 1024 Token；
+    # 剩余墙钟不足 30s 不再重试，当场中止并记未完成（out of round → INCOMPLETE）。
+    llm_max_retries: int = 2
+    llm_retry_backoff_seconds: int = 2
+    llm_max_tokens: int = 1024
+    llm_min_retry_remaining_seconds: int = 30
     llm_cache_ttl_seconds: int = 3600
     truth_benchmark: str = "dvwa"
+    # v1.1.5（回执 §4）：检测范围白名单（逗号分隔，空=全量；正式实验设
+    # sqli,lfi,idor,config）。只影响检测/决策/验证，不影响已存证据读取。
+    vuln_scope: str = ""
     # 登录防爆破（v1.1.4）：窗口内失败达到上限即锁定，审计记录落 login_attempts 表
     login_max_failures: int = 5
     login_lockout_seconds: int = 900
@@ -84,6 +92,18 @@ class Settings:
                 "绕过双人审批。请设置一个随机长字符串后再启动，例如：\n"
                 "  set WEBVULN_JWT_SECRET=<openssl rand -hex 32 的输出>"
             )
+
+    def vuln_scope_types(self) -> list[str]:
+        """解析 `WEBVULN_VULN_SCOPE`：逗号分隔、小写去空白、保持给定顺序去重。
+
+        空串表示"全量"；只做语法归一化，合法性由组合根对照 `VulnType` 校验。
+        """
+        out: list[str] = []
+        for item in (self.vuln_scope or "").split(","):
+            name = item.strip().lower()
+            if name and name not in out:
+                out.append(name)
+        return out
 
     def validate_protection(self) -> None:
         """Web 入口的 fail-closed 自检（v1.1.4）：证据加密与结论签名必须显式配置。
@@ -123,6 +143,7 @@ _STR_ENV_FIELDS: tuple[tuple[str, str], ...] = (
     ("WEBVULN_LLM_MODEL", "llm_model"),
     ("WEBVULN_TRUTH_BENCHMARK", "truth_benchmark"),
     ("WEBVULN_CORS_ORIGINS", "cors_origins"),
+    ("WEBVULN_VULN_SCOPE", "vuln_scope"),
 )
 
 _INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
@@ -136,6 +157,9 @@ _INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
     ("WEBVULN_DISCOVERY_MAX_DEPTH", "discovery_max_depth"),
     ("WEBVULN_LLM_TIMEOUT_SECONDS", "llm_timeout_seconds"),
     ("WEBVULN_LLM_MAX_RETRIES", "llm_max_retries"),
+    ("WEBVULN_LLM_RETRY_BACKOFF", "llm_retry_backoff_seconds"),
+    ("WEBVULN_LLM_MAX_TOKENS", "llm_max_tokens"),
+    ("WEBVULN_LLM_MIN_RETRY_REMAINING", "llm_min_retry_remaining_seconds"),
     ("WEBVULN_LLM_CACHE_TTL", "llm_cache_ttl_seconds"),
     ("WEBVULN_LOGIN_MAX_FAILURES", "login_max_failures"),
     ("WEBVULN_LOGIN_LOCKOUT_SECONDS", "login_lockout_seconds"),

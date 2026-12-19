@@ -55,6 +55,7 @@ from webvuln.infrastructure.repositories import (
     ConclusionRepository, EvaluationRunRepository, ScanRepository, TruthRepository,
 )
 from webvuln.infrastructure.transport import RequestsTransport
+from webvuln.models.schemas import VulnType
 from webvuln.report.reporter import ReporterService
 from webvuln.web.security import (
     LoginAttemptService, TokenService, UserService,
@@ -80,19 +81,25 @@ def build_evidence(settings: Settings, db: Database, protector, signer) -> FileE
 
 
 def build_agent(settings: Settings, db: Database,
-                llm_provider: Optional[DecisionLLM]) -> DecisionAgent:
+                llm_provider: Optional[DecisionLLM],
+                budget: Optional[BudgetGuardContract] = None) -> DecisionAgent:
     """规则 Agent 默认；`agent_mode=llm` 时必须真的能拿到 provider。
 
     这里刻意"配错就报错"而不是静默降级：静默降级会让
     `decision_source=llm` 的验收永远拿不到证据，还查不出原因。
+    v1.1.5：预算注入 Agent，使"决策次数"按实际模型调用计（缓存命中不计）。
     """
     if settings.agent_mode != "llm":
-        return RuleAgent()
+        return RuleAgent(budget=budget)
     provider = llm_provider
     if provider is None and settings.llm_api_key:
         provider = OpenAICompatibleLLM(
             settings.llm_base_url, settings.llm_api_key, settings.llm_model,
             settings.llm_timeout_seconds, settings.llm_max_retries,
+            backoff_seconds=float(settings.llm_retry_backoff_seconds),
+            max_tokens=settings.llm_max_tokens,
+            min_retry_remaining_seconds=float(
+                settings.llm_min_retry_remaining_seconds),
         )
     if provider is None:
         raise ValueError(
@@ -100,18 +107,23 @@ def build_agent(settings: Settings, db: Database,
             "WEBVULN_LLM_API_KEY（拒绝静默退回规则 Agent，否则决策来源不可审计）"
         )
     return ResilientLLMAgent(provider, db, settings.llm_model,
-                             settings.llm_cache_ttl_seconds)
+                             settings.llm_cache_ttl_seconds, budget=budget)
 
 
-def build_engine(gateway: EgressGateway) -> DetectorEngine:
-    """检测器集合是唯一需要"列举具体实现"的地方——新增检测器只改这里。"""
+def build_engine(gateway: EgressGateway,
+                 allowed_types: Optional[set[str]] = None) -> DetectorEngine:
+    """检测器集合是唯一需要"列举具体实现"的地方——新增检测器只改这里。
+
+    v1.1.5：`allowed_types` 来自 `WEBVULN_VULN_SCOPE`，范围外检测器不执行
+    （不消耗每样本 50 次的 HTTP 预算）。
+    """
     return DetectorEngine(gateway, [
         SQLiDetector(), XSSDetector(), LFIDetector(), IDORDetector(),
         ConfigExposureDetector(),
         SSRFDetector(), CmdIDetector(), XXEDetector(),
         CORSDetector(), JWTDetector(), RedirectDetector(),
         SSTIDetector(), DeserDetector(),
-    ])
+    ], allowed_types=allowed_types)
 
 
 def build_registry() -> AttackRegistry:
@@ -136,6 +148,16 @@ def build_components(
     budget = budget if budget is not None else build_budget(settings)
     gateway = EgressGateway(db, transport, budget)
 
+    # v1.1.5：检测范围白名单（空 = 全量；未知类型直接报错，避免拼写错误静默变全量）
+    vuln_scope = settings.vuln_scope_types()
+    valid_types = {vt.value for vt in VulnType}
+    unknown = [name for name in vuln_scope if name not in valid_types]
+    if unknown:
+        raise ValueError(
+            f"WEBVULN_VULN_SCOPE 含未知漏洞类型: {unknown}；"
+            f"可选值: {sorted(valid_types)}"
+        )
+
     scans = ScanRepository(db)
     conclusions = ConclusionRepository(db)
     truth = TruthRepository(db)
@@ -143,9 +165,10 @@ def build_components(
 
     authorizer = AuthorizerService(db)
     registry = build_registry()
-    engine = build_engine(gateway)
+    engine = build_engine(gateway, set(vuln_scope) or None)
     agent = RuntimeConfigAgent(
-        db, settings, build_agent(settings, db, llm_provider), protector,
+        db, settings, build_agent(settings, db, llm_provider, budget), protector,
+        budget=budget,
     )
     executor = AttackExecutor(registry, gateway, evidence, budget)
 
@@ -156,10 +179,10 @@ def build_components(
 
     scan_service = ScanService(
         scans, conclusions, authorizer, engine, agent, executor, evidence,
-        registry, budget, signer, discoverer,
+        registry, budget, signer, discoverer, vuln_scope=vuln_scope,
     )
     evaluations = EvaluationService(scans, conclusions, truth, evaluation_runs)
-    reporter = ReporterService(db, evaluations)
+    reporter = ReporterService(db, evaluations, vuln_scope=vuln_scope)
 
     return SimpleNamespace(
         settings=settings, db=db, protector=protector, signer=signer,

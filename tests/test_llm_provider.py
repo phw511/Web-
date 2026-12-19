@@ -109,7 +109,7 @@ def test_server_error_is_retried_then_succeeds(monkeypatch):
 
     assert llm.complete("prompt") == "重试后成功"
     assert len(calls) == 2
-    assert slept == [0.5]        # 第一次退避 0.5s
+    assert slept == [2.0]        # v1.1.5（回执 §4）：默认首次退避 2s
 
 
 def test_rate_limit_is_retryable(monkeypatch):
@@ -142,7 +142,7 @@ def test_backoff_grows_exponentially(monkeypatch):
     with pytest.raises(LLMProviderError):
         llm.complete("prompt")
 
-    assert slept == [0.5, 1.0, 2.0]
+    assert slept == [2.0, 4.0, 8.0]   # v1.1.5：默认退避 2s 起，每次翻倍
 
 
 def test_connection_error_is_retried(monkeypatch):

@@ -253,6 +253,9 @@ def test_scan_persists_conditional_strength_and_reports_high(tmp_path):
         db_path=str(tmp_path / "app.db"),
         evidence_dir=str(tmp_path / "evidence"),
         jwt_secret="test-only-secret-0123456789abcdef",
+        # v1.1.5：检测阶段请求也计入预算，本用例扫全量检测器（约 46 次探针），
+        # 放宽上限以免在验证前触发正式实验的 50 次上限；预算强制由 test_budget 覆盖
+        max_attack_requests_per_target=200,
     )
     container = Container(settings)
     container.gateway.transport = SemanticSite({"q": "deserialize"})

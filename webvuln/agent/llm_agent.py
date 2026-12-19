@@ -6,15 +6,20 @@
   因此**默认路径零外部依赖、零网络**，测试用 `ScriptedLLM` 即可覆盖。
 - LLM 输出必须落在候选类型对应的白名单函数内，否则抛 `AgentDecisionError`：
   模型"自由发挥"选了一个不该调用的函数时，宁可不决策，也不放行。
-- 输出解析失败同样抛 `AgentDecisionError`，由编排层决定降级（当前为候选挂起）。
+- 输出解析失败同样抛 `AgentDecisionError`；v1.1.5 起由上层统一转成
+  `DecisionIncompleteError`，该候选记 INCOMPLETE（不再降级规则 Agent）。
+- 白名单缺该类函数时抛 `NoMatchingFunctionError`（`AgentDecisionError` 子类），
+  记为 `kind=no_function`，与模型输出不合规区分开。
 """
 from __future__ import annotations
 
 import json
 from typing import Protocol, runtime_checkable
 
-from webvuln.contracts.agent import AgentDecisionError, DecisionAgent
-from webvuln.contracts.attack import AttackRegistry
+from webvuln.contracts.agent import (
+    AgentDecisionError, DecisionAgent, NoMatchingFunctionError,
+)
+from webvuln.contracts.attack import REJECT_FUNCTION, AttackRegistry
 from webvuln.models.schemas import AttackDecision, FindingCandidate, uid
 
 
@@ -42,8 +47,11 @@ class ScriptedLLM:
 class LLMAgent(DecisionAgent):
     decision_source = "llm"
 
-    def __init__(self, llm: DecisionLLM):
+    def __init__(self, llm: DecisionLLM, budget=None):
         self.llm = llm
+        # v1.1.5：决策次数按实际模型调用计（缓存命中在 ResilientLLMAgent 提前返回，
+        # 不会走到这里；规则 Agent 不走这里，因此不计模型调用）。
+        self.budget = budget
 
     def decide(
         self, candidate: FindingCandidate, registry: AttackRegistry,
@@ -52,12 +60,34 @@ class LLMAgent(DecisionAgent):
         whitelist = [fn for fn in registry.all()
                      if fn.meta.vuln_type == candidate.vuln_type]
         if not whitelist:
-            raise AgentDecisionError(
+            raise NoMatchingFunctionError(
                 f"攻击函数库中无匹配 {candidate.vuln_type} 的函数，候选挂起待扩展"
             )
-        raw = self.llm.complete(self.build_prompt(candidate, whitelist, context))
+        prompt = self.build_prompt(candidate, whitelist, context)
+        if self.budget is not None:
+            scan_id = getattr(context, "scan_id", "") or None
+            self.budget.check_round(scan_id)
+        deadline = getattr(context, "deadline_monotonic", None)
+        complete_deadline = getattr(self.llm, "complete_with_deadline", None)
+        if deadline is not None and callable(complete_deadline):
+            raw = complete_deadline(prompt, deadline)
+        else:
+            raw = self.llm.complete(prompt)
         data = self._parse(raw)
         name = str(data.get("function_name", "")).strip()
+        reason = str(data.get("reason") or "").strip() or "（LLM 未给出理由，如实标注）"
+        if name.lower() == REJECT_FUNCTION or data.get("decision") == REJECT_FUNCTION:
+            # 显式"不验证"决策：不执行攻击、不消耗攻击请求，结论落 REJECTED
+            return AttackDecision(
+                id=uid("dec"),
+                candidate_id=candidate.id,
+                function_name=REJECT_FUNCTION,
+                reason=reason,
+                expected_result=str(
+                    data.get("expected_result") or "不执行验证，候选不确认"
+                ).strip(),
+                decision_source=self.decision_source,
+            )
         allowed = {fn.meta.name for fn in whitelist}
         if name not in allowed:
             raise AgentDecisionError(
@@ -68,7 +98,7 @@ class LLMAgent(DecisionAgent):
             id=uid("dec"),
             candidate_id=candidate.id,
             function_name=name,
-            reason=str(data.get("reason") or "").strip() or "（LLM 未给出理由，如实标注）",
+            reason=reason,
             expected_result=str(data.get("expected_result") or fn.meta.expected_signal),
             decision_source=self.decision_source,
         )
@@ -104,7 +134,10 @@ class LLMAgent(DecisionAgent):
             "--- 证据结束 ---\n"
             "可选的模拟攻击函数（白名单，只能从中选一个）：\n"
             f"{catalogue}\n"
-            '只输出 JSON：{"function_name": "...", "reason": "...", "expected_result": "..."}'
+            "若证据不足以支持任何验证（或不存在合适的白名单函数），选择"
+            f"「{REJECT_FUNCTION}」（不验证）：\n"
+            '只输出 JSON：{"function_name": "...", "reason": "...", "expected_result": "..."}\n'
+            f'其中 function_name 可为上述白名单函数名之一，或 "{REJECT_FUNCTION}"。'
         )
 
     @staticmethod

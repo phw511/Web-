@@ -64,12 +64,16 @@ def test_missed_vulnerability_counts_as_false_negative(container, approved_targe
 
 def test_vuln_type_must_match(container, approved_target):
     result = _scan(container, approved_target)
-    # 同参数但类型不同：不能算命中
+    # 同参数但类型不同：不能算命中（真值 xss/q 仍是漏报），平台确认的 sqli/q
+    # 属于"真值集之外的已确认"，v3.0 §7.1 的样本级混淆矩阵不把它计入 FP
+    # （FP 定义为阴性样本被确认），但仍须出现在 unmatched_confirmed 里。
     container.evaluations.load_truth_entries([
         {"vuln_type": "xss", "endpoint": "/", "parameter": "q", "is_vulnerable": True},
     ], BENCHMARK)
-    metrics = container.evaluations.evaluate(result["scan_id"], BENCHMARK)["metrics"]
-    assert metrics["TP"] == 0 and metrics["FN"] == 1 and metrics["FP"] == 1
+    evaluation = container.evaluations.evaluate(result["scan_id"], BENCHMARK)
+    metrics = evaluation["metrics"]
+    assert metrics["TP"] == 0 and metrics["FN"] == 1 and metrics["FP"] == 0
+    assert [c["vuln_type"] for c in evaluation["unmatched_confirmed"]] == ["sqli"]
 
 
 def test_empty_truth_set_is_an_error(container, approved_target):

@@ -143,6 +143,53 @@ class CandidateState(str, Enum):
     SUSPECTED = "SUSPECTED"
     REJECTED = "REJECTED"
     INCONCLUSIVE = "INCONCLUSIVE"
+    # v1.1.5（跨组对照冻结项）：因预算耗尽、模型/检测故障或挂起而未走完流程。
+    # 与 INCONCLUSIVE 的区别是"没走完"而不是"走完了但证据不足"。
+    INCOMPLETE = "INCOMPLETE"
+
+
+class ExternalStatus(str, Enum):
+    """对外统一四态（跨组对照规则 v3.0 §7）。
+
+    内部状态保留更细的语义，导出/评测时统一映射到这四态，避免双方对
+    "疑似/排除/挂起"各自解释。
+    """
+
+    CONFIRMED = "CONFIRMED"
+    NOT_CONFIRMED = "NOT_CONFIRMED"
+    INCONCLUSIVE = "INCONCLUSIVE"
+    INCOMPLETE = "INCOMPLETE"
+
+
+def external_status_of(
+    state: "CandidateState | str | None",
+    evidence_strength: str | None = None,
+) -> ExternalStatus:
+    """内部状态 → 对外四态（v3.1 回执 2.5 的三分支映射）。
+
+    - CONFIRMED：证据强度为 confirmed 才算已确认；conditional（如反序列化
+      只能证明"会反序列化攻击者字节"）按证据不足处理；
+    - INCONCLUSIVE / SUSPECTED：流程结束但凭现有证据无法判断（SUSPECTED 的
+      缺关键一步——如单身份 IDOR——归入证据不足，而不是一律"未确认"）；
+    - REJECTED：检查充分且未达到确认标准 → 未确认；
+    - INCOMPLETE 或尚无结论（PENDING/None）：未走完流程 → 未完成。
+    """
+    if state is None:
+        return ExternalStatus.INCOMPLETE
+    raw = state.value if isinstance(state, Enum) else str(state)
+    strength = (evidence_strength or "confirmed").lower()
+    if raw == CandidateState.CONFIRMED.value:
+        if strength == "conditional":
+            return ExternalStatus.INCONCLUSIVE
+        return ExternalStatus.CONFIRMED
+    if raw in (CandidateState.INCONCLUSIVE.value, CandidateState.SUSPECTED.value):
+        return ExternalStatus.INCONCLUSIVE
+    if raw == CandidateState.INCOMPLETE.value:
+        return ExternalStatus.INCOMPLETE
+    if raw == CandidateState.REJECTED.value:
+        return ExternalStatus.NOT_CONFIRMED
+    # CANDIDATE / ATTACKED（未产生结论）等中间态一律视为未完成
+    return ExternalStatus.INCOMPLETE
 
 
 class TargetStatus(str, Enum):

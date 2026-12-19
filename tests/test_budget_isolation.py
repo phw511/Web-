@@ -56,12 +56,20 @@ def test_snapshot_reports_each_scan_separately():
     assert b["scan_id"] == "scan-B" and b["rounds_used"] == 0
 
 
-def test_attack_requests_remain_per_target_across_scans():
-    """请求数上限本就是"每目标"，跨扫描共享——这一点不能被隔离改动误伤。"""
+def test_attack_requests_are_per_scan_not_shared_across_samples():
+    """v3.0 §4.2：预算按"每个样本"计，不按靶场跨样本共享。
+
+    同目标的新扫描（另一样本 / 另一次重复）从 0 起计；已超限的扫描保留自己的
+    计数，不会被新扫描重置。
+    """
     guard = BudgetGuard(Settings(max_attack_requests_per_target=2))
     guard.start_scan("scan-A", "http://a/")
     guard.charge_attack_request("http://a/")
-    guard.start_scan("scan-B", "http://a/")   # 同一目标
     guard.charge_attack_request("http://a/")
     with pytest.raises(BudgetExceeded):
-        guard.charge_attack_request("http://a/")
+        guard.charge_attack_request("http://a/")   # 第 3 条被拦
+
+    guard.start_scan("scan-B", "http://a/")   # 同一目标
+    guard.charge_attack_request("http://a/")   # 新样本自己的第 1 条
+    assert guard.snapshot("scan-B")["requests_used"] == 1
+    assert guard.snapshot("scan-A")["requests_used"] == 2   # 被拦的未发包不计，计数不归零

@@ -73,13 +73,23 @@ def test_decision_round_budget_stops_partial(tmp_path):
 
 
 def test_attack_request_cap_blocks_at_gateway(tmp_path):
-    # 攻击请求上限 1：SQLi 验证需 2 次只读请求，第 2 次在唯一出口被拦
+    """v1.1.5（规则 v3.0 §4.2）：检测阶段的请求同样计入 50 次上限。
+
+    上限设为 1：第 1 条探测请求发出，第 2 条在唯一出口被拦（未发包）；
+    达到上限即停止该样本，扫描状态 stopped_budget、留痕 budget_exceeded，
+    不会有一条攻击流量发出。
+    """
     c, target = _make_container(tmp_path, max_attack_requests_per_target=1)
-    with pytest.raises(BudgetExceeded):
-        c.pipeline.run_scan(target.id, "sub1")
-    # 出站计数含全部探测，但攻击流量只有 1 条真正发出（第 2 条被拦在出口）
-    attack_reqs = [r for r in c.transport.requests if r.context == "attack"]
-    assert len(attack_reqs) == 1
+    result = c.pipeline.run_scan(target.id, "sub1")
+
+    assert result["status"] == "stopped_budget"
+    assert "请求" in result["budget_stopped"]
+    assert c.db.one("SELECT status FROM scans WHERE id=?", (result["scan_id"],))["status"] \
+        == "stopped_budget"
+    assert len(c.transport.requests) == 1, "第 2 条请求必须在出口被拦，不能发出"
+    assert all(r.context != "attack" for r in c.transport.requests)
+    kinds = [r.kind for r in c.evidence.for_scan(result["scan_id"])]
+    assert "budget_exceeded" in kinds
     assert c.evidence.verify() is True
 
 

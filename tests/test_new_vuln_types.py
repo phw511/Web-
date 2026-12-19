@@ -46,6 +46,9 @@ def _container(tmp_path, transport) -> tuple[Container, object]:
         db_path=str(tmp_path / "app.db"),
         evidence_dir=str(tmp_path / "evidence"),
         jwt_secret="test-only-secret-0123456789abcdef",
+        # v1.1.5：8 个参数 × 全量检测器远超正式样本的 50 次上限；本用例验证的是
+        # 检测器语义，不是预算强制，故显式放宽（预算强制见 test_budget.py）
+        max_attack_requests_per_target=2000,
     )
     c = Container(settings)
     c.gateway.transport = transport

@@ -21,13 +21,20 @@ import json
 from webvuln.contracts.report import Reporter
 from webvuln.db.database import Database
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
-from webvuln.models.schemas import severity_of
+from webvuln.models.schemas import external_status_of, severity_of
 
 NL = "\n"
 UNMEASURED = "未度量（需真值集）"
 
-# 评测才有的指标：没有评测运行时必须全部为 None（`0` 与 `未度量` 不能混）
-MEASURED_METRICS = ("TP", "FP", "FN", "TN", "PRECISION", "RECALL")
+# 评测才有的指标：没有评测运行时必须全部为 None（`0` 与 `未度量` 不能混）。
+# v1.1.5：补 F1 / Specificity / 完成率 / 未完成计数 / Wilson 区间 / 外部状态分布。
+MEASURED_METRICS = (
+    "TP", "FP", "FN", "TN", "PRECISION", "RECALL",
+    "F1", "SPECIFICITY", "COMPLETION", "INCOMPLETE",
+    "INCONCLUSIVE_SAMPLES", "INCONCLUSIVE_RATE", "INCOMPLETE_RATE",
+    "EXTERNAL_STATUS_COUNTS",
+    "PRECISION_CI", "RECALL_CI", "SPECIFICITY_CI", "COMPLETION_CI",
+)
 
 
 def _distribution(counts: dict[str, int], pending: int) -> dict:
@@ -61,11 +68,13 @@ def severity_distribution(findings: list[dict]) -> dict[str, int]:
 
 
 class ReporterService(Reporter):
-    def __init__(self, db: Database, evaluations=None):
+    def __init__(self, db: Database, evaluations=None,
+                 vuln_scope: list[str] | None = None):
         self.db = db
         self.scans = ScanRepository(db)
         self.conclusions = ConclusionRepository(db)
         self.evaluations = evaluations
+        self.vuln_scope = list(vuln_scope or [])
 
     # ------------------------------------------------------------------ 单次扫描
     def summary(self, scan_id: str) -> dict:
@@ -79,6 +88,9 @@ class ReporterService(Reporter):
         for row in findings:
             row["severity"] = severity_of(row.get("vuln_type"),
                                           row.get("evidence_strength")).value
+            # v1.1.5：结论导出统一附对外四态（未产生结论的中间态 → INCOMPLETE）
+            row["external_status"] = external_status_of(
+                row.get("state"), row.get("evidence_strength")).value
 
         state_counts: dict[str, int] = {}
         for row in findings:
@@ -102,6 +114,7 @@ class ReporterService(Reporter):
         return {
             "scan": scan,
             "target": {"id": target["id"], "url": target["url"]} if target else None,
+            "vuln_scope": list(self.vuln_scope),
             "findings": findings,
             "metrics": metrics,
         }
@@ -156,30 +169,40 @@ class ReporterService(Reporter):
             f"待定={metrics.get('PENDING', 0)}"
         )
         benchmark = metrics.get("benchmark") or "-"
+        ci = metrics.get("RECALL_CI")
+        recall_ci = (f" [{ci['lower']:.2%}, {ci['upper']:.2%}]"
+                     if isinstance(ci, dict) else "")
         return (
             f"{distribution} | TP={measured('TP')} FP={measured('FP')} "
             f"FN={measured('FN')} TN={measured('TN')} "
             f"精确率={measured('PRECISION', pct=True)} "
-            f"召回率={measured('RECALL', pct=True)}（真值集：{benchmark}）"
+            f"召回率={measured('RECALL', pct=True)}{recall_ci} "
+            f"F1={measured('F1', pct=True)} "
+            f"特异度={measured('SPECIFICITY', pct=True)} "
+            f"完成率={measured('COMPLETION', pct=True)} "
+            f"未完成={measured('INCOMPLETE')}（真值集：{benchmark}）"
         )
 
     @classmethod
     def _to_md(cls, data: dict) -> str:
         scan = data["scan"]
+        scope = ",".join(data.get("vuln_scope") or []) or "全量"
         lines = [
             f"# 扫描报告 {scan['id']}",
             f"- 目标: {data['target']['url'] if data['target'] else '?'}",
             f"- 开始: {scan['started_at']} 状态: {scan['status']}",
+            f"- 生效范围: {scope}",
             f"- 指标: {cls._metric_line(data['metrics'])}",
             "",
-            "| 候选 | 类型 | 严重度 | 参数 | 结论 | 证据等级 | 签署 |",
-            "|---|---|---|---|---|---|---|",
+            "| 候选 | 类型 | 严重度 | 参数 | 结论 | 对外状态 | 证据等级 | 签署 |",
+            "|---|---|---|---|---|---|---|---|",
         ]
         for row in data["findings"]:
             lines.append(
                 f"| {row['id']} | {row['vuln_type']} | "
                 f"{severity_of(row.get('vuln_type'), row.get('evidence_strength')).value} | "
                 f"{row['parameter']} | {row['state'] or 'PENDING'} | "
+                f"{row.get('external_status') or '-'} | "
                 f"{row['evidence_level'] or '-'} | {row['signed_by'] or '-'} |"
             )
         return NL.join(lines)
@@ -189,24 +212,27 @@ class ReporterService(Reporter):
         scan = data["scan"]
         rows = "".join(
             "<tr><td>{id}</td><td>{vt}</td><td>{sv}</td><td>{p}</td>"
-            "<td>{s}</td><td>{e}</td><td>{sg}</td></tr>".format(
+            "<td>{s}</td><td>{es}</td><td>{e}</td><td>{sg}</td></tr>".format(
                 id=html.escape(row["id"]), vt=row["vuln_type"],
                 sv=severity_of(row.get("vuln_type"),
                                row.get("evidence_strength")).value,
                 p=html.escape(row["parameter"]), s=row["state"] or "PENDING",
+                es=html.escape(row.get("external_status") or "-"),
                 e=row["evidence_level"] or "-",
                 sg=html.escape(row["signed_by"] or "-"),
             )
             for row in data["findings"]
         )
+        scope = html.escape(",".join(data.get("vuln_scope") or []) or "全量")
         return (
             '<!doctype html><html lang="zh"><meta charset="utf-8">'
             f"<title>扫描报告 {scan['id']}</title>"
             f"<body><h1>扫描报告 {scan['id']}</h1>"
             f"<p>目标: {html.escape(data['target']['url'] if data['target'] else '?')}</p>"
+            f"<p>生效范围: {scope}</p>"
             f"<p>指标: {html.escape(cls._metric_line(data['metrics']))}</p>"
             '<table border="1" cellspacing="0" cellpadding="4">'
             "<tr><th>候选</th><th>类型</th><th>严重度</th><th>参数</th>"
-            "<th>结论</th><th>证据等级</th><th>签署</th></tr>"
+            "<th>结论</th><th>对外状态</th><th>证据等级</th><th>签署</th></tr>"
             f"{rows}</table></body></html>"
         )

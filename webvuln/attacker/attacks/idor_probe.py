@@ -20,6 +20,7 @@ v1.0.2 的判据是"换一个对象 id 后响应内容不同且可复现"——�
 from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
+from webvuln.contracts.budget import BudgetExceeded
 from webvuln.contracts.verdict import differential_verdict
 from webvuln.detector.idor import DENIED_MARKERS, object_alternative
 from webvuln.models.schemas import (
@@ -137,3 +138,76 @@ class IDORReadProbe(AttackFunction):
         if body != other.body:
             return False, False, "身份 B 读到的内容与原身份不同，判为按身份渲染"
         return True, False, "身份 B 也读到了同一对象且内容逐字节一致，越权成立"
+
+
+@register_attack
+class IDORAccessProbe(AttackFunction):
+    """越权访问验证（v1.1.5）：直接用第二身份访问候选对象并对照原身份。
+
+    与 `idor_read_probe`（相邻对象差分）互补：本函数不换对象 id，只换身份
+    ——原身份访问一次、第二身份重放两次确认稳定；两者 200 且响应逐字节一致
+    判为越权成立。没有第二身份时只能给 SUSPECTED（对外映射为证据不足）。
+    """
+
+    meta = AttackFunctionMeta(
+        name="idor_access_probe",
+        vuln_type=VulnType.IDOR,
+        risk_level=RiskLevel.LOW,
+        reversible=True,
+        side_effects="最多 3 次只读 GET（原身份一次、第二身份重放两次确认稳定）",
+        expected_signal="第二身份访问同一对象返回 200 且与原身份响应逐字节一致",
+        signal_tags=("越权访问", "access_control", "identity_b"),
+    )
+
+    def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
+                decision_id: str) -> AttackResult:
+        resp_a = gateway.send_attack(base)
+        configured = getattr(gateway, "identity_configured", None)
+        send_b = getattr(gateway, "send_attack_as_b", None)
+        if not callable(configured) or not configured(base.url, "b") \
+                or not callable(send_b):
+            return AttackResult(
+                decision_id=decision_id, request=base,
+                response_status=resp_a.status_code,
+                response_excerpt=(
+                    "[判定] 目标未配置第二身份，越权访问无法确认，仅判疑似（SUSPECTED）\n"
+                    + resp_a.body[:320]
+                ),
+                matched=False, suspected=True, executed_at=now_iso(),
+            )
+        try:
+            resp_b1 = send_b(base)
+            resp_b2 = send_b(base)
+        except BudgetExceeded:
+            raise
+        except Exception as exc:  # noqa: BLE001 — 对照请求失败只降为疑似并留痕
+            return AttackResult(
+                decision_id=decision_id, request=base,
+                response_status=resp_a.status_code,
+                response_excerpt=(
+                    f"[判定] 第二身份请求失败（{type(exc).__name__}），"
+                    "对照未完成，仅判疑似\n" + resp_a.body[:300]
+                ),
+                matched=False, suspected=True, executed_at=now_iso(),
+            )
+        denied = any(marker in (resp_b1.body or "").lower()
+                     for marker in DENIED_MARKERS)
+        if resp_b1.status_code in (401, 403) or denied:
+            note = f"第二身份返回 {resp_b1.status_code} 或拒绝措辞，访问控制生效"
+            matched = suspected = False
+        elif resp_b1.body != resp_b2.body:
+            note = "第二身份响应不稳定，对照不可信，仅判疑似"
+            matched, suspected = False, True
+        elif resp_b1.status_code == 200 and resp_b1.body == resp_a.body:
+            note = "第二身份读到的内容与原身份逐字节一致，越权访问成立"
+            matched, suspected = True, False
+        else:
+            note = "第二身份读到的内容与原身份不同，判为按身份渲染"
+            matched = suspected = False
+        return AttackResult(
+            decision_id=decision_id, request=base,
+            response_status=resp_b1.status_code,
+            response_excerpt=(f"[判定] {note}\n" + (resp_b1.body or "")[:320]),
+            matched=matched, suspected=suspected and not matched,
+            executed_at=now_iso(),
+        )

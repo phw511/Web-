@@ -1,15 +1,16 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **1.1.4**
+> 课程项目 · Python 3.10+ · 版本 **1.1.5**
 
-| 项 | 现状（2026-12-16 实测） |
+| 项 | 现状（2026-12-19 实测） |
 |---|---|
-| 自动化测试 | **367 passed / 0 skipped / 0 xfailed，39 个测试文件** |
-| 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100%（IDOR 走双身份对照确认） |
+| 自动化测试 | **393 passed / 1 skipped（scipy 可选交叉校验未装）/ 0 failed，40 个测试文件、394 用例** |
+| 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100%（Wilson 95% CI [56.55%, 100%]）；F1=100%、特异度=100%、完成率=100%（IDOR 走双身份对照确认） |
 | 离线闭环演示 | `sim-demo` 跑通：findings=2、CONFIRMED=2、status=finished（无真值集，TP/FP 保持"未度量"） |
 | 证据保护 | AES-256-GCM 信封加密（33/33 条密文）+ Ed25519 结论签名（5 条验签通过）——**须配置主密钥与签名私钥后才启用，Web 入口 fail-closed** |
-| 结论语义 | 已确认/疑似/证据不足/待定四分；TP/FP 仅由真值集评测给出（无评测即未度量） |
+| 跨组对照 v3.0 | 四态外部状态（CONFIRMED/NOT_CONFIRMED/INCONCLUSIVE/INCOMPLETE）、每样本预算 50 次 HTTP（全阶段）/10 次决策/300 秒（审批暂停）/并发 2、LLM 四条款（30s · 3 次尝试 2s→4s · 1024 Token · 剩余<30s 中止）、`WEBVULN_VULN_SCOPE` 范围开关 |
+| 结论语义 | 已确认/疑似/证据不足/未完成/已排除（REJECTED）；TP/FP 仅由真值集评测给出（无评测即未度量） |
 | 回滚演练 | `scripts/rollback.py drill` 一条命令跑完：快照→篡改→恢复→校验全通过 |
 | AI Agent | 规则 Agent 为默认；LLM Agent 可插拔（离线 `ScriptedLLM`，**未接真实模型 API**） |
 
@@ -121,8 +122,20 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-2026-12-16 实测（Python 3.13.14 / Windows）：`python -m pytest -q` → **367 passed, 0 skipped, 0 xfailed**（39 个测试文件）。
-本轮（v1.1.4）新增 / 扩充：
+2026-12-19 实测（Python 3.13.12 / Windows）：`python -m pytest -q` →
+**393 passed, 1 skipped, 0 failed**（40 个测试文件，394 用例；skipped 为 scipy 未安装时的可选交叉校验）。
+本轮（v1.1.5，跨组对照冻结项）新增 / 扩充：
+
+| 测试文件 | 覆盖内容 | 用例数 |
+|---|---|---|
+| `test_contract_v115.py`（新） | LLM 四条款（max_tokens=1024、截断判不合规不重试、默认 3 次尝试 2s→4s、剩余<30s 不重试当场中止、调用留痕）；模型失败中止当前样本记 INCOMPLETE（不降级规则 Agent）；`reject` 决策不攻击且对外 NOT_CONFIRMED；预算全阶段计入/按扫描隔离/审批暂停与人工耗时；范围开关与未知类型报错；四态映射、Wilson/McNemar（可选 scipy 交叉校验）、三次重复聚合、per_sample/by_category/CI；4 类新增攻击函数（白名单每类 ≥2）与直接行为测试 | 26 |
+| `test_budget.py` / `test_budget_isolation.py` | 请求上限改为全阶段计入与每样本独立；被拦请求不计入已用数 | 调整 2 条 |
+| `test_decision_cache.py` | 删除"降级规则 Agent"旧断言，改为 `DecisionIncompleteError`（model_failure / invalid_output / unexpected / no_function）且失败不缓存 | 调整 4 条 + 新增 2 条 |
+| `test_evaluation.py` | 类型不匹配按 v3.0 样本级矩阵：不计 FP，列入 `unmatched_confirmed` | 调整 1 条 |
+| `test_llm_provider.py` | 默认退避期望更新为 2.0s 起（3 次尝试） | 调整 2 条 |
+| `test_state_machine.py` / `test_deser_probe.py` / `test_new_vuln_types.py` / `test_subpage_and_idor.py` / `test_conclusion_semantics.py` / `conftest.py` | 不测预算的夹具显式放宽请求上限（全量检测器单参数探测约 46 次请求），避免在验证前触发正式实验 50 次上限；50 次口径由 `test_budget.py` 与 `test_contract_v115.py` 专项覆盖 | 夹具调整 |
+
+上一轮（v1.1.4）新增 / 扩充：
 
 | 测试文件 | 覆盖内容 | 用例数 |
 |---|---|---|
@@ -135,10 +148,16 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
 其余测试文件（检测器判定、靶场语义、证据加密/签名、审批、预算、并发等）全部保持通过；
 逐文件用例数可用 `python -m pytest --collect-only -q` 复算。
 
-指标口径（全项目唯一一份，见 `webvuln/report/reporter.py`）：
-TP=CONFIRMED、FP=REJECTED、INCONCLUSIVE 单列、PENDING=有候选无结论；
-**FN/TN/精确率/召回率来自真值集评测**——跑过 `lab-eval`/`truth-eval` 就有真实数字，
-没跑过就保持 `null`（未度量），绝不用 0 冒充。
+指标口径（全项目唯一一份，见 `webvuln/report/reporter.py`；v1.1.5 起按跨组对照规则 v3.0 §7）：
+- **逐样本对外四态**：已确认（CONFIRMED）/ 未确认（NOT_CONFIRMED）/ 证据不足（INCONCLUSIVE）/ 未完成（INCOMPLETE）；
+- **混淆矩阵由真值集逐样本计算**：阳性且已确认=TP；阳性且未确认/证据不足/未完成=FN；
+  阴性且已确认=FP；阴性且未确认/证据不足/未完成=TN；
+- 另报 F1、特异度、完成率、未完成数/率、证据不足数/率、四态计数、各比例指标的 Wilson 95% CI，
+  以及按漏洞类别分组的描述性指标；证据不足与未完成不重复计入 TP/FP/TN/FN；
+- **FN/TN/精确率/召回率/F1/特异度/完成率来自真值集评测**——跑过 `lab-eval`/`truth-eval` 就有真实数字，
+  没跑过就保持 `null`（未度量），绝不用 0 冒充；`per_sample` 随评测结果写入 `evaluation_runs.metrics_json`；
+- `EvaluationService.evaluate_repeats()` 对 3 次重复逐样本取众数（平票取保守序
+  INCOMPLETE > INCONCLUSIVE > NOT_CONFIRMED > CONFIRMED），`compare()` 给出配对 McNemar 精确检验。
 
 ## 六、目录
 
@@ -165,7 +184,7 @@ webvuln/
   bootstrap.py    组合根
   container.py    门面（属性名与 v0.2.0 兼容）
 frontend/   Vue3 界面（含 Stats 统计页：零依赖内联 SVG 图表；package-lock.json 锁定依赖）
-tests/      pytest（39 文件 367 用例，2026-12-16 实测）
+tests/      pytest（40 文件 394 用例，2026-12-19 实测：393 passed / 1 skipped）
 scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.py
 ```
 
@@ -202,6 +221,28 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.p
    - `/api/health` 仅返回 `{"status":"ok"}`，完整运行状态在仅 admin 可读的 `/api/health/details`；
      默认不启用跨域（`WEBVULN_CORS_ORIGINS` 显式白名单），`/docs` 与 `/openapi.json` 默认关闭
      （`WEBVULN_WEB_DOCS=1` 开启）；内网判定包含 CGNAT `100.64.0.0/10` 与 IPv4-mapped IPv6。
+7. **跨组对照实验口径（v1.1.5，回执 v3.1 / 规则 v3.0）**：
+   - 每样本预算 50 次 HTTP（**发现/检测/验证全阶段出站请求均计入**，被拦在出口的请求不计数）/
+     10 次决策（LLM 模式按实际模型调用计、缓存命中不计；规则模式一轮决策计 1 次）/
+     300 秒墙钟（等待人工审批时暂停，恢复时把暂停时长补回截止时刻，人工耗时单列
+     `approval_wait_seconds` 与 `manual_wait_seconds`）/ 并发 2（全局）；
+   - 任一上限达到即停止该样本（`stopped_budget`）；模型侧失败（服务不可用/额度不足/输出不合规/
+     剩余时间不足/白名单缺函数）中止当前样本（`incomplete`），当前候选结论落 `INCOMPLETE`，
+     **不降级规则 Agent 计入主对照**；每次模型调用（含失败尝试）与缓存命中写 `llm_call` 证据；
+   - LLM 四条款默认值：超时 30s；最多 3 次尝试（`WEBVULN_LLM_MAX_RETRIES=2`，首次等待 2s，
+     之后 4s，`WEBVULN_LLM_RETRY_BACKOFF=2`）；`max_tokens=1024`（`finish_reason=length` 按截断判
+     不合规输出，不重试）；剩余墙钟不足 30s 不发起重试，当场中止并记未完成
+     （`WEBVULN_LLM_MIN_RETRY_REMAINING=30`）；
+   - 范围开关 `WEBVULN_VULN_SCOPE`：默认空=全量检测器；正式实验设 `sqli,lfi,idor,config`，
+     范围外检测器不执行、不耗预算；未知类型在装配期直接报错（避免拼写错误静默变全量）；
+     报告与 `scan_start` 证据均打印生效范围；
+   - 四类（sqli/lfi/idor/config）白名单每类至少 2 个攻击函数（`sqli_boolean_probe` +
+     `sqli_error_probe`、`lfi_traversal_probe` + `lfi_sensitive_file_probe`、`idor_read_probe` +
+     `idor_access_probe`、`config_exposure_probe` + `config_directory_listing_probe`），
+     另有决策级 `reject`（不验证、不耗攻击请求、对外 NOT_CONFIRMED）；
+   - 离线靶场 `lab-eval` 是"5 类漏洞 × 5 参数"的回归基准（实测约 214 次 HTTP），
+     在 `lab/runner.py` 中显式把请求上限放宽到 400，不适用正式样本的 50 次口径；
+     正式口径的强制由 `test_budget.py`、`test_contract_v115.py` 与 `WEBVULN_VULN_SCOPE` 专项演示。
 
 ## 八、安全与合规
 

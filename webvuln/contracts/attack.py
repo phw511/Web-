@@ -21,6 +21,10 @@ HIGH_SIGNAL_KEYWORDS = (
     "upload", "file_put", "truncate", "grant",
 )
 
+# "不验证"决策项（v1.1.5，回执 §1）：Agent 可显式拒绝为候选执行验证，
+# 结论落 REJECTED（对外 NOT_CONFIRMED），不消耗攻击请求，不伪造确认。
+REJECT_FUNCTION = "reject"
+
 
 class AttackFunction(ABC):
     meta: AttackFunctionMeta

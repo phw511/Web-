@@ -12,9 +12,11 @@ from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.verdict import (
+    SQLI_ERROR_PAYLOAD,
     SQLI_FALSE_PAYLOAD,
     SQLI_TRUE_PAYLOAD,
     differential_verdict,
+    error_keyword_verdict,
 )
 from webvuln.models.schemas import (
     AttackFunctionMeta, AttackResult, FindingCandidate, HttpSpec, RiskLevel,
@@ -62,6 +64,43 @@ class SQLiBooleanProbe(AttackFunction):
             request=spec_false,
             response_status=resp_false.status_code,
             response_excerpt=(f"[判定] {verdict.reason}\n" + resp_false.body[:360]),
+            matched=verdict.matched,
+            executed_at=now_iso(),
+        )
+
+
+@register_attack
+class SQLiErrorProbe(AttackFunction):
+    """报错特征型验证（v1.1.5，回执 §1 的四类两函数之一）。
+
+    只注入一个未闭合单引号，响应出现真实数据库语法错误短语即命中。
+    判定与检测器共用 `error_keyword_verdict`，不另写一份关键字表。
+    """
+
+    meta = AttackFunctionMeta(
+        name="sqli_error_probe",
+        vuln_type=VulnType.SQLI,
+        risk_level=RiskLevel.LOW,
+        reversible=True,
+        side_effects="1 次只读 GET 请求，注入单引号触发数据库报错特征",
+        expected_signal="响应出现数据库语法错误特征（syntax error / SQLite OperationalError 等）",
+        signal_tags=("报错特征", "error_based", "sql_error"),
+    )
+
+    def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
+                decision_id: str) -> AttackResult:
+        param = candidate.parameter
+        spec = base.model_copy(update={
+            "params": {**base.params,
+                       param: base.params.get(param, "") + SQLI_ERROR_PAYLOAD}
+        })
+        resp = gateway.send_attack(spec)
+        verdict = error_keyword_verdict(resp.body)
+        return AttackResult(
+            decision_id=decision_id,
+            request=spec,
+            response_status=resp.status_code,
+            response_excerpt=(f"[判定] {verdict.reason}\n" + resp.body[:360]),
             matched=verdict.matched,
             executed_at=now_iso(),
         )
