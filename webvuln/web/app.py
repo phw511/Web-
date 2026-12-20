@@ -48,7 +48,7 @@ def create_app(settings: Settings | None = None,
         # 不再 allow_origins=["*"]：只放行显式白名单来源
         app.add_middleware(
             CORSMiddleware, allow_origins=origins,
-            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
     app.state.container = c

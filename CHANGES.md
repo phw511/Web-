@@ -68,6 +68,83 @@
   重试耗尽仍原样抛出，**不降级为"先删后写"**（那会破坏原子性、让锚点出现空窗）。
   触发原因：v1.1.6 全量测试连续两次各有一条 `evidence.anchor` 用例因该 WinError 失败，
   单跑与重跑均通过，故按环境抖动处理。
+## v1.1.7（2026-12-20）：账号与登录界面完善（登录页 / 自助注册 / 用户管理 / 会话提示）
+
+> 基准：v1.1.6（commit `db72f46`）。目标：补齐"有登录接口、缺界面与账号管理"的缺口：
+> 登录页体验、自助注册（注册即可用，默认提交人）、管理员用户管理页、会话过期前提示。
+> 线上约定：无邮件服务 → 不提供"忘记密码/自助改密"，密码只能由管理员重置；
+> 会话继续用 localStorage + JWT（8h，`WEBVULN_JWT_TTL`），不改认证机制。
+> 实测：`python -m pytest -q` → **418 passed, 1 skipped, 0 failed**（42 个测试文件 / 419 用例）；
+> `cd frontend && npm run build` → 成功（42 modules，dist JS 137.14 kB / CSS 6.74 kB）；
+> 版本号 `app_version` 升至 `1.1.7`。
+
+### 一、后端接口（`webvuln/web/routers/auth.py` / `webvuln/web/security.py` / `config.py`）
+
+- **自助注册 `POST /api/auth/register`**（公开，201）：固定创建 `submitter`；用户名校验
+  （去首尾空白、非空、≤32 字符、不含空白/控制字符/斜杠）；密码 ≥6 位；重名 409。
+  防刷复用登录守卫：按 IP 15 分钟窗口 5 次尝试（成功也计入，先记账再创建），第 6 次起 429
+  并带 `Retry-After`；尝试以哨兵用户名 `__register__:<ip>` 写入 `login_attempts`，不影响
+  正常账号登录计数。输入校验失败不占配额。
+- **开关 `WEBVULN_ALLOW_REGISTRATION`**（`Settings.allow_registration`，默认 `True`）：
+  显式 `0/false/no/off` 关闭，接口返回 403；`true/1/yes/空串` 视为开放。
+- **用户管理（均 `require_role(admin)`）**：
+  - `GET /api/auth/users`：列表仅返回 `username / role / created_at`（绝不带 `password_hash`
+    与 `token_version`）；`UserService.list_users()` 新增。
+  - `PATCH /api/auth/users/{username}`：改角色；不能改自己（400）；不能把最后一名管理员降级（400）。
+  - `POST /api/auth/users/{username}/reset-password`：管理员重置密码（≥6 位）；重置自己同样
+    使当前令牌失效。
+  - `DELETE /api/auth/users/{username}`：不能删自己、不能删最后一名管理员。
+  - `UserService.count_admins()` 新增；改角色/重置密码/删除沿用既有 `token_version` 自增，
+    旧令牌立即 401。
+- `POST /api/auth/users`（管理员新建）保留不变。
+- CORS 白名单启用时 `allow_methods` 增加 `PATCH`、`DELETE`（`webvuln/web/app.py`）。
+- 路由不写 SQL（沿用 `tests/test_architecture.py::test_web_routers_hold_no_sql`）。
+
+### 二、前端（`frontend/src/`）
+
+- **`auth.js`（新）**：会话存取（token/username/role，改密/退出只清这三项而不再 `localStorage.clear()`）、
+  角色中文映射、从 JWT `exp` 计算 `secondsUntilExpiry()`（令牌本地即可判断过期）。
+- **`api.js`**：公共接口支持 `{ auth: false }`——登录/注册返回的 401 是业务结果，不再被统一
+  改写成"登录已过期"（原实现登录失败时页面显示的正是"登录已过期，请重新登录"）；
+  错误对象带 `status` 便于区分 401/403/409/429；新增 `get / patch / del`。
+- **`views/Login.vue`**：重做——品牌头/盾牌图标、空值校验、表单回车提交、密码显隐切换、
+  提交中禁用按钮、401 显示后端"用户名或密码错误"、429 解析秒数做倒计时禁用、聚焦管理；
+  `?expired=1` / `?reset=1` / `?registered=1(&u=)` 分别提示；"立即注册"入口。
+- **`views/Register.vue`（新，`/register`）**：校验与服务端一致（用户名规则、密码 ≥6、两次一致），
+  成功回登录页并预填用户名；403（关闭自助注册）/409（重名）/429（限流倒计时）展示后端 `detail`。
+- **`views/Users.vue`（新，`/users`，仅 admin）**：新建用户（用户名/初始密码/角色）、用户列表、
+  行内改角色（确认后保存）、重置密码（行内输入框，重置自己后清会话回登录页并提示）、删除（确认）；
+  自己行的改角色/删除按钮禁用并说明原因；后端 403/400 兜底时展示 `detail`。
+- **`views/App.vue`**：导航新增"用户管理"（仅 admin）；顶栏显示"用户名（角色中文）"；
+  退出增加确认；按 `exp` 在过期前 5 分钟显示提醒横幅（含"立即重新登录"），到点自动清会话
+  并跳 `/login?expired=1`；每 15 秒检查一次；共用登录/注册版式样式。
+- **`main.js`**：新增 `/register`、`/users`（`meta.adminOnly`）路由；守卫：未登录/令牌已过期
+  一律去登录页（过期带 `expired=1`），已登录访问登录/注册页回 `/scans`，非 admin 访问
+  `/users` 回 `/scans`。
+
+### 三、测试（`tests/test_auth_accounts.py`，16 用例）
+
+- 注册：默认 submitter 可登录且不能访问管理接口；用户名去空白与重名 409；7 类非法输入 400
+  且不占配额；5 次后第 6 次 429（带 `Retry-After`）且不影响正常登录；开关关闭 403；
+  `WEBVULN_ALLOW_REGISTRATION` 环境变量各取值解析。
+- 用户列表：未认证 401、submitter/approver 403、admin 200、字段仅三项且不含密码散列。
+- 改角色：成功且旧令牌立即 401、重新登录角色以库为准；不能改自己 400；目标不存在 404、
+  非管理员 403、非法角色 422。
+- 重置密码：成功且旧令牌 401、旧密码失效新密码可登录；短密码 400、不存在 404、非管理员 403；
+  管理员重置自己后当前令牌 401、新密码可登录。
+- 删除：成功且旧令牌 401、无法再登录、可重新注册同名；不能删自己 400、不存在 404、
+  非管理员 403、未认证 401。
+- 管理员建号保留：新建 approver 可登录、重名 400、非管理员 403；`count_admins()` 随改角色/删除变化。
+
+### 四、已知边界（如实记录）
+
+- 无邮件服务，未做"忘记密码/邮箱验证/自助改密"，忘记密码仅管理员重置（按要求）；
+- 自助注册按 IP 限流，注册成功也计入配额（同一 IP 15 分钟最多 5 个新账号）；共享出口 IP
+  的多人场景可由管理员直接建号或调 `WEBVULN_LOGIN_MAX_FAILURES` / `WEBVULN_LOGIN_LOCKOUT_SECONDS`；
+- 令牌仍存 `localStorage`（既有约定），存在 XSS 读取风险；未改为 HttpOnly Cookie，未做滑动续期；
+- 用户管理未做分页（账号量小）、未做操作审计表（改角色/重置/删除仅体现在 `token_version`
+  与 `login_attempts` 的注册记录中）；
+- 管理员通过 CLI 创建的账号若含空白/斜杠，管理页的 URL 编码可处理，但自助注册名称规则不适用于其。
 
 ## v1.1.5（2026-12-19）：补齐回执 v3.1 承诺（LLM 四条款 + 规则 v3.0 预算/四态/统计/范围开关）
 

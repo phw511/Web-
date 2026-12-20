@@ -39,7 +39,7 @@ class Settings:
     jwt_secret: str = "change-me-in-production"
     jwt_ttl_seconds: int = 8 * 3600
     http_timeout: int = 10
-    app_version: str = "1.1.6"
+    app_version: str = "1.1.7"
     agent_mode: str = "rule"
     llm_rounds_per_target: int = 10
     scan_timeout_seconds: int = 300
@@ -77,6 +77,9 @@ class Settings:
     cors_origins: str = ""
     # Web 接口文档默认关闭：/docs 与 /openapi.json 会把全部接口与结构暴露给未鉴权访问
     web_docs_enabled: bool = False
+    # 自助注册（v1.1.5）：注册即 submitter；设 WEBVULN_ALLOW_REGISTRATION=0 可关闭，
+    # 关闭后仅管理员可在用户管理页/接口创建账号。注册尝试复用登录守卫按 IP 限流。
+    allow_registration: bool = True
 
     def validate_security(self) -> None:
         """装配期安全自检：宁可启动失败，也不要带着可伪造的令牌跑起来。
@@ -169,7 +172,9 @@ _INT_ENV_FIELDS: tuple[tuple[str, str], ...] = (
 # 允许跨域发现的开关是反语义的（设 true 反而关掉同源限制），单独处理
 _CROSS_ORIGIN_ENV = "WEBVULN_DISCOVERY_CROSS_ORIGIN"
 _WEB_DOCS_ENV = "WEBVULN_WEB_DOCS"
+_REGISTRATION_ENV = "WEBVULN_ALLOW_REGISTRATION"
 _CROSS_ORIGIN_TRUTHY = frozenset({"1", "true", "yes"})
+_FALSY = frozenset({"0", "false", "no", "off"})
 
 
 def _env_str(name: str, default: str) -> str:
@@ -219,6 +224,10 @@ def load_settings() -> Settings:
     # 接口文档默认关闭，只在显式声明时开放（属于暴露面，不是默认便利）
     settings.web_docs_enabled = (
         os.environ.get(_WEB_DOCS_ENV, "").lower() in _CROSS_ORIGIN_TRUTHY
+    )
+    # 自助注册默认开放；只有显式写 0/false/no/off 才关闭（空串视为未设置）
+    settings.allow_registration = (
+        os.environ.get(_REGISTRATION_ENV, "").strip().lower() not in _FALSY
     )
 
     # 单密钥是"只配一把钥匙"的简写：包成 JSON 存进多密钥字段，供统一的旋转逻辑读取。

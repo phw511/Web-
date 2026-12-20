@@ -99,6 +99,24 @@ class UserService:
     def get(self, username: str) -> dict | None:
         return self.db.one("SELECT * FROM users WHERE username=?", (username,))
 
+    def list_users(self) -> list[dict]:
+        """用户列表（管理页用）：只回非敏感字段，绝不带 password_hash。"""
+        rows = self.db.query(
+            "SELECT username, role, created_at FROM users ORDER BY created_at, username"
+        )
+        return [
+            {"username": r["username"], "role": r["role"],
+             "created_at": r["created_at"]}
+            for r in rows
+        ]
+
+    def count_admins(self) -> int:
+        """当前管理员数量：改角色/删除前用来守住"至少保留一名管理员"。"""
+        row = self.db.one(
+            "SELECT COUNT(*) AS n FROM users WHERE role=?", (Role.ADMIN.value,)
+        )
+        return int(row["n"]) if row else 0
+
     def verify(self, username: str, password: str) -> dict | None:
         row = self.db.one("SELECT * FROM users WHERE username=?", (username,))
         if row and verify_password(password, row["password_hash"]):

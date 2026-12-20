@@ -1,11 +1,12 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **1.1.6**
+> 课程项目 · Python 3.10+ · 版本 **1.1.7**
 
-| 项 | 现状（2026-12-19 实测） |
+| 项 | 现状（2026-12-20 实测） |
 |---|---|
-| 自动化测试 | **393 passed / 1 skipped（scipy 可选交叉校验未装）/ 0 failed，40 个测试文件、394 用例** |
+| 自动化测试 | **418 passed / 1 skipped（scipy 可选交叉校验未装）/ 0 failed，42 个测试文件、419 用例** |
+| 账号与登录 | 登录页（校验/回车提交/密码显隐/429 锁定倒计时/过期提示）+ 自助注册页（默认「提交人」，按 IP 限流，`WEBVULN_ALLOW_REGISTRATION=0` 可关闭）+ 用户管理页（仅 admin：列表/新建/改角色/重置密码/删除；服务端保护"不能改删自己、不能动最后一名管理员"） |
 | 真值集指标 | 离线靶场 TP=5 / FP=0 / **FN=0** / TN=10（15 条真值），精确率 100%、召回率 100%（Wilson 95% CI [56.55%, 100%]）；F1=100%、特异度=100%、完成率=100%（IDOR 走双身份对照确认） |
 | 离线闭环演示 | `sim-demo` 跑通：findings=2、CONFIRMED=2、status=finished（无真值集，TP/FP 保持"未度量"） |
 | 证据保护 | AES-256-GCM 信封加密（33/33 条密文）+ Ed25519 结论签名（5 条验签通过）——**须配置主密钥与签名私钥后才启用，Web 入口 fail-closed** |
@@ -28,7 +29,7 @@ python -m venv .venv
 
 # 2) 语法检查 + 全量测试
 .\.venv\Scripts\python.exe -m compileall -q webvuln tests
-.\.venv\Scripts\python.exe -m pytest -q          # 期望：367 passed（2026-12-16 实测）
+.\.venv\Scripts\python.exe -m pytest -q          # 期望：409 passed, 1 skipped（2026-12-20 实测）
 
 # 3) 离线靶场一键评测（不联网、不需要 Docker，产出真值指标）
 .\.venv\Scripts\python.exe -m webvuln.cli lab-eval --out .\lab_out --with-crypto
@@ -122,9 +123,22 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-2026-12-19 实测（Python 3.13.12 / Windows）：`python -m pytest -q` →
-**393 passed, 1 skipped, 0 failed**（40 个测试文件，394 用例；skipped 为 scipy 未安装时的可选交叉校验）。
-本轮（v1.1.5，跨组对照冻结项）新增 / 扩充：
+2026-12-20 实测（Python 3.13.12 / Windows）：`python -m pytest -q` →
+**418 passed, 1 skipped, 0 failed**（42 个测试文件，419 用例；skipped 为 scipy 未安装时的可选交叉校验）。
+
+本轮（v1.1.7，账号与登录界面）新增：
+
+| 测试文件 | 覆盖内容 | 用例数 |
+|---|---|---|
+| `test_auth_accounts.py`（新） | 自助注册创建 submitter 并可登录、用户名/密码校验、重名 409、按 IP 限流 429 且不阻塞正常登录、`WEBVULN_ALLOW_REGISTRATION` 开关；用户列表仅 admin 且不泄露 `password_hash`/`token_version`；改角色/重置密码/删除后旧令牌立即 401；不能改/删自己、不能降级/删除最后管理员（分支 + 计数）、非管理员 403、未认证 401；管理员建号能力保留 | 16 |
+
+上一轮（v1.1.6，按 A 组代码审核意见修订）新增：
+
+| 测试文件 | 覆盖内容 | 用例数 |
+|---|---|---|
+| `test_audit_v116.py`（新） | 发现阶段不吞 `BudgetExceeded`、轮次上限编排层兜底且不重复计数、审批时预算用尽落 INCOMPLETE + 路由 409、范围外样本覆盖度单列、默认 50 上限下完整流水线不超发 | 9 |
+
+再上一轮（v1.1.5，跨组对照冻结项）新增 / 扩充：
 
 | 测试文件 | 覆盖内容 | 用例数 |
 |---|---|---|
@@ -225,7 +239,23 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.p
    - `/api/health` 仅返回 `{"status":"ok"}`，完整运行状态在仅 admin 可读的 `/api/health/details`；
      默认不启用跨域（`WEBVULN_CORS_ORIGINS` 显式白名单），`/docs` 与 `/openapi.json` 默认关闭
      （`WEBVULN_WEB_DOCS=1` 开启）；内网判定包含 CGNAT `100.64.0.0/10` 与 IPv4-mapped IPv6。
-7. **跨组对照实验口径（v1.1.5，回执 v3.1 / 规则 v3.0）**：
+7. **账号与登录界面（v1.1.7）**：
+   - 前端 `/login` 登录页：空值校验、回车提交、密码显隐、提交中禁用；401 显示"用户名或密码错误"
+     （不再被请求封装统一改写成"登录已过期"）；429 按后端提示解析秒数做倒计时并禁用按钮；
+     `?expired=1` / `?reset=1` / `?registered=1` 分别提示登录过期、密码已重置、注册成功；
+   - `/register` 自助注册页：校验规则与服务端一致（非空、≤32 字符、不含空白/控制字符/斜杠、
+     密码 ≥6 位、两次一致）；成功后回登录页并预填用户名；`POST /api/auth/register` 固定创建
+     「提交人」角色，复用登录守卫按 IP 限流（15 分钟窗口 5 次尝试，成功也计入，第 6 次起 429，
+     哨兵用户名 `__register__:<ip>` 写入 `login_attempts`），重名 409；
+     设 `WEBVULN_ALLOW_REGISTRATION=0` 可关闭自助注册（默认开放，接口返回 403）；
+   - `/users` 用户管理页仅管理员可见（导航按角色显示 + 路由守卫 + 后端 `require_role(admin)`）：
+     列表、新建、改角色、重置密码、删除；服务端保护：不能改/删自己、不能降级/删除最后一名管理员；
+     改角色/重置密码/删除后 `token_version` 自增，该用户旧令牌立即 401。项目无邮件服务，
+     忘记密码只能由管理员重置（不提供自助改密）；
+   - 会话保持 localStorage 存储：顶部显示"用户名（角色）"，退出需确认；按 JWT `exp` 在过期前
+     5 分钟显示提醒横幅，到点自动清会话回登录页并提示"登录已过期"；令牌在本地已过期时
+     路由守卫直接按未登录处理；启用跨域白名单时 `allow_methods` 已包含 `PATCH`/`DELETE`。
+8. **跨组对照实验口径（v1.1.5，回执 v3.1 / 规则 v3.0）**：
    - 每样本预算 50 次 HTTP（**发现/检测/验证全阶段出站请求均计入**，被拦在出口的请求不计数）/
      10 次决策（LLM 模式按实际模型调用计、缓存命中不计；规则模式一轮决策计 1 次）/
      300 秒墙钟（等待人工审批时暂停，恢复时把暂停时长补回截止时刻，人工耗时单列
