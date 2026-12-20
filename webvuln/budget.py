@@ -95,6 +95,23 @@ class BudgetGuard(BudgetGuardContract):
             )
 
     # ---- 轮次（决策次数）----
+    def rounds_used(self, scan_id: str | None = None) -> int:
+        """已登记的决策轮次数（v1.1.6，供编排层判断 Agent 是否记过账）。"""
+        with self._lock:
+            state = self._resolve(scan_id)
+            return state.rounds if state is not None else 0
+
+    def assert_round_available(self, scan_id: str | None = None) -> None:
+        """轮次预检（v1.1.6，不记账）：已用满则拒绝再下发一轮。"""
+        used = self.rounds_used(scan_id)
+        limit = self.settings.llm_rounds_per_target
+        if used >= limit:
+            raise BudgetExceeded(
+                KIND_ROUNDS, limit,
+                f"决策轮次已达上限 {limit}（已用 {used}），第 {used + 1} 轮不再下发"
+                "（已处理部分保留）",
+            )
+
     def check_round(self, scan_id: str | None = None) -> None:
         with self._lock:
             state = self._resolve(scan_id)

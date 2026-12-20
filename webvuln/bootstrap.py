@@ -181,7 +181,9 @@ def build_components(
         scans, conclusions, authorizer, engine, agent, executor, evidence,
         registry, budget, signer, discoverer, vuln_scope=vuln_scope,
     )
-    evaluations = EvaluationService(scans, conclusions, truth, evaluation_runs)
+    evaluations = EvaluationService(
+        scans, conclusions, truth, evaluation_runs, vuln_scope=vuln_scope,
+    )
     reporter = ReporterService(db, evaluations, vuln_scope=vuln_scope)
 
     return SimpleNamespace(

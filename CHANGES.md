@@ -1,5 +1,74 @@
 # 变更清单
 
+## v1.1.6（2026-12-20）：按 A 组代码审核意见修订（第 2/3/4/5/6/7 条）
+
+> 基准：v1.1.5（commit `ae6b919`）。本轮只改被审出的缺陷，不改任何对外承诺的数值口径
+> （超时 30s、重试 2 次、退避 2s→4s、1024 Token、50 请求、10 轮、300s 全部保持）。
+> A 组审核意见第 1 条（`reject` 决策一律映射 `NOT_CONFIRMED`、且允许签署）涉及对外释义，
+> **待 A 组书面确认口径后再动**，本轮未改。
+> 实测（2026-12-20，Python 3.10.10 / Windows，venv）：`python -m pytest -q` →
+> **402 passed, 1 skipped, 0 failed**（41 个测试文件 / 403 用例，新增 `tests/test_audit_v116.py` 9 条）；
+> `lab-eval --out <dir> --with-crypto`：TP=5 / FP=0 / FN=0 / TN=10、`expected_match=true`、
+> `record_count=33`、`encrypted_records=33/33`、签名验签通过——与 v1.1.5 一致，本轮未改动检测与指标口径。
+
+### 一、预算异常不再被吞（第 2 条）
+
+- `webvuln/discovery/crawler.py`：`gateway.send` 处新增 `except BudgetExceeded: raise`，
+  排在通用 `except Exception: continue` 之前。发现阶段同样计入每样本 50 次上限，
+  超限是"该样本不能继续跑"，不是"这一页打不开"；此前会被吞成跳过，扫描带着超限预算继续。
+
+### 二、轮次上限由编排层兜底（第 3 条）
+
+- `webvuln/contracts/budget.py`：新增非抽象 `rounds_used()` 与 `assert_round_available()`；
+- `webvuln/budget.py`：`BudgetGuard` 实现两者（`assert_round_available` 只预检不记账）；
+- `webvuln/application/scan_service.py`：每个候选下发决策前 `_assert_round_available()`
+  预检（上限已满时连一次模型调用都不发出）；决策后 `_ensure_round_accounted()`
+  判断 Agent 是否已记账，未记账则补记一次并强制上限。
+  **Agent 自己记账时不会重复计数**（`test_round_limit_not_double_counted_when_agent_accounts`
+  断言 2 个候选 = 2 轮，不是 4 轮）。
+
+### 三、审批时预算用尽 → 候选落 INCOMPLETE + 路由 409（第 4 条）
+
+- `scan_service.execute_approved()`：批准分支用 `try/except BudgetExceeded` 包住
+  `_check_time("审批后执行")` 与攻击执行；异常时写 `budget_exceeded` 证据、
+  候选结论落 `INCOMPLETE`（`decided_by=system:budget`）再上抛——不再出现"500 + 候选永远卡 pending"。
+- `webvuln/web/routers/approvals.py`：新增 `except BudgetExceeded` → `409`，
+  理由随响应返回；鉴权/参数错误仍为 403/400。
+
+### 四、回执 §4 重试口径与实现对齐（第 5 条）
+
+- `review/跨组对照实验-回执-2026-12-16.md` §4：把"最多 1 次重试（共 2 次尝试）"改为
+  **"最多 2 次重试（共 3 次尝试）"**，与"2 秒 → 4 秒"退避序列、`Settings.llm_max_retries=2`
+  及 README/CHANGES 一致；并注明此修订**需 A 组书面确认**（若坚持 1 次重试，退避须改为仅一次 2 秒）。
+
+### 五、覆盖度单列（第 6 条）
+
+- `evaluation_service.py`：构造参数新增 `vuln_scope`；`per_sample` 每条加 `in_scope`；
+  `metrics` 新增 `COVERAGE`（范围、范围内数、范围外数、范围外样本 ID）与
+  `IN_SCOPE_METRICS`（只看范围内的同套指标）。**混淆矩阵口径不变**：范围外样本仍计入 FN/TN。
+- `bootstrap.py`：把同一份 `vuln_scope` 传给 `EvaluationService`（与检测引擎/报告同源）。
+- `report/reporter.py`：`MEASURED_METRICS` 增加 `COVERAGE`，指标行在范围外非 0 时追加"范围外=N"。
+
+### 六、正式 50 上限下的端到端覆盖（第 7 条）
+
+- 通用夹具的上限放宽（200）保留——它服务的是"流水线/评测"类用例的原始目的；
+- 新增 `tests/test_audit_v116.py`（9 条）：其中
+  `test_end_to_end_scan_never_exceeds_formal_50_request_cap` 用**默认 50** 跑完整流水线，
+  断言不崩、不超发、停则留痕。
+- **实测暴露的真实边界**：全量检测器在 2 参数页面上探测请求即达 50 次上限，
+  50 上限下这类页面往往在"决策阶段之前"就停样本（`stopped_budget`，`candidates=0`）。
+  这不是本轮改动引入的，但说明正式实验布置样本时需按"每样本检测开销"配置页面参数数量，
+  否则会以"未完成"计入评测。已在 CHANGES 记明，供 A 组核对样本设计时参考。
+
+### 七、附：锚点原子替换的 Windows 重试（非审核项，测试稳定性）
+
+- `webvuln/evidence/anchor.py`：`temp.replace(path)` 包一层最多 6 次、间隔 20–120ms 的
+  `PermissionError` 重试。Windows 上目标是 MoveFileEx(REPLACE_EXISTING)，被杀软/索引器
+  瞬时持有会报 WinError 5；本模块读写全走 `with`/`read_text`，不持有句柄，属环境抖动。
+  重试耗尽仍原样抛出，**不降级为"先删后写"**（那会破坏原子性、让锚点出现空窗）。
+  触发原因：v1.1.6 全量测试连续两次各有一条 `evidence.anchor` 用例因该 WinError 失败，
+  单跑与重跑均通过，故按环境抖动处理。
+
 ## v1.1.5（2026-12-19）：补齐回执 v3.1 承诺（LLM 四条款 + 规则 v3.0 预算/四态/统计/范围开关）
 
 > 基准：v1.1.4（commit `d8ec51d`）+ 回执《关于〈跨组对照实验规则 v3.0〉的 B 组第二轮回执（合并稿 v3.1）》。

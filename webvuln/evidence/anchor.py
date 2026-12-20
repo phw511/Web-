@@ -22,6 +22,7 @@ v1.0.1 的锚点存在同一个 SQLite 库里（`evidence_anchor` 表）。能�
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -76,8 +77,26 @@ class AnchorStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_name(self.path.name + ".tmp")
         temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        temp.replace(self.path)
+        self._replace_with_retry(temp, self.path)
         return data
+
+    @staticmethod
+    def _replace_with_retry(temp: Path, target: Path, attempts: int = 6) -> None:
+        """原子替换，对 Windows 的瞬时占用重试（v1.1.6）。
+
+        `os.replace` 在 Windows 上是 MoveFileEx(REPLACE_EXISTING)，目标文件若被
+        杀软/搜索索引器瞬间持有会报 WinError 5（拒绝访问）。这不是代码持有句柄
+        （本模块读写全走 with/read_text，不泄漏），重试几十毫秒即可成功；
+        重试耗尽仍按原样抛出，绝不降级成"先删后写"——那会破坏原子性。
+        """
+        for attempt in range(1, attempts + 1):
+            try:
+                temp.replace(target)
+                return
+            except PermissionError:
+                if attempt == attempts:
+                    raise
+                time.sleep(0.02 * attempt)
 
     # ---- 校验 ----
     def signature_ok(self, data: dict) -> tuple[bool, str]:

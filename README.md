@@ -1,7 +1,7 @@
 # 基于 AI Agent 授权的 Web 漏洞自动检测与复核平台
 
 > 对**已授权目标**自动检测 Web 漏洞 → AI Agent 从白名单攻击函数库中挑选"验证型模拟攻击"完成复核 → 人工签署形成可追溯、可追责的结论。
-> 课程项目 · Python 3.10+ · 版本 **1.1.5**
+> 课程项目 · Python 3.10+ · 版本 **1.1.6**
 
 | 项 | 现状（2026-12-19 实测） |
 |---|---|
@@ -154,6 +154,10 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
   阴性且已确认=FP；阴性且未确认/证据不足/未完成=TN；
 - 另报 F1、特异度、完成率、未完成数/率、证据不足数/率、四态计数、各比例指标的 Wilson 95% CI，
   以及按漏洞类别分组的描述性指标；证据不足与未完成不重复计入 TP/FP/TN/FN；
+- **覆盖度单列（v1.1.6）**：范围开关（`WEBVULN_VULN_SCOPE`）之外的样本仍按上面的四态口径计入 FN/TN
+  （口径不变），同时在 `metrics.COVERAGE` 里给出 `vuln_scope / in_scope / out_of_scope /
+  out_of_scope_samples`，并另附 `metrics.IN_SCOPE_METRICS`（只看范围内的同套指标）。
+  报告指标行在范围外样本数非 0 时追加"范围外=N"，避免"类型没检测过"被读成"漏报"；
 - **FN/TN/精确率/召回率/F1/特异度/完成率来自真值集评测**——跑过 `lab-eval`/`truth-eval` 就有真实数字，
   没跑过就保持 `null`（未度量），绝不用 0 冒充；`per_sample` 随评测结果写入 `evaluation_runs.metrics_json`；
 - `EvaluationService.evaluate_repeats()` 对 3 次重复逐样本取众数（平票取保守序
@@ -254,3 +258,4 @@ LLM 配置与运行状态仅管理员可读；登录失败有锁定与审计；�
 ## License
 
 MIT
+

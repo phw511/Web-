@@ -58,6 +58,24 @@ class BudgetGuardContract(ABC):
         `scan_id` 语义同 check_time：轮次计数按扫描隔离。
         """
 
+    def rounds_used(self, scan_id: str | None = None) -> int:
+        """已登记的决策轮次数（v1.1.6）。
+
+        编排层用它判断"这一轮是否已被 Agent 记账"：Agent 自己按真实模型调用
+        计轮次，没注入预算或第三方实现的 Agent 不会记账，编排层据此补记并
+        强制上限——轮次上限是平台保证，不能只依赖 Agent 自觉。
+        """
+        return 0
+
+    def assert_round_available(self, scan_id: str | None = None) -> None:
+        """轮次是否还有余额（v1.1.6）：已用满则抛 BudgetExceeded(KIND_ROUNDS)。
+
+        与 `check_round` 的分工：`check_round` 是"记账 + 判定"，只有真正发起
+        一轮决策的一方（Agent / 编排层兜底）调用；本方法**不记账**，供编排层
+        在下发决策前预检，避免"上限已满还多调一次模型"。
+        """
+        return None
+
     @abstractmethod
     def charge_attack_request(self, target_url: str) -> None:
         """请求在唯一出口发包前记账；超限抛 BudgetExceeded(KIND_REQUESTS)。

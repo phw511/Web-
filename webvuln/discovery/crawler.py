@@ -9,6 +9,8 @@
   超范围或未授权的链接会被出口拒绝，本模块直接跳过该端点而不是中断整次发现。
 - **有界**：页数与深度双上限来自 Settings，防止爬虫把扫描拖死。
 - **单页失败不影响全局**：任何一页解析/请求异常都记录后跳过。
+  **例外**：`BudgetExceeded` 必须上抛（v1.1.6）——它表示"该样本的请求预算已用完"，
+  不是"这一页打不开"；继续爬只会让扫描带着超限状态往下跑。
 
 ## 提取什么
 
@@ -27,6 +29,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, urljoin, urlparse
 
 from webvuln.config import Settings
+from webvuln.contracts.budget import BudgetExceeded
 from webvuln.contracts.discovery import DiscoveredEndpoint, DiscoveryContract
 
 if TYPE_CHECKING:
@@ -97,6 +100,11 @@ class ScopeCrawler(DiscoveryContract):
             page_url, depth = queue.pop(0)
             try:
                 resp = gateway.send(self._spec(page_url))
+            except BudgetExceeded:
+                # v1.1.6：发现阶段同样计入每样本请求上限。超限不是"某页打不开"，
+                # 而是"这个样本不能继续跑了"——必须向上冒，由编排层停样本并留痕；
+                # 若在这里 continue，扫描会带着已超限的预算继续往下跑。
+                raise
             except Exception:
                 continue        # 出口拒绝/网络错误：跳过，不影响其余页面
             visited_pages += 1

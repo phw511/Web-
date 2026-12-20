@@ -28,11 +28,12 @@ UNMEASURED = "未度量（需真值集）"
 
 # 评测才有的指标：没有评测运行时必须全部为 None（`0` 与 `未度量` 不能混）。
 # v1.1.5：补 F1 / Specificity / 完成率 / 未完成计数 / Wilson 区间 / 外部状态分布。
+# v1.1.6：补覆盖度（范围开关之外的样本单列，避免召回率被静默稀释）。
 MEASURED_METRICS = (
     "TP", "FP", "FN", "TN", "PRECISION", "RECALL",
     "F1", "SPECIFICITY", "COMPLETION", "INCOMPLETE",
     "INCONCLUSIVE_SAMPLES", "INCONCLUSIVE_RATE", "INCOMPLETE_RATE",
-    "EXTERNAL_STATUS_COUNTS",
+    "EXTERNAL_STATUS_COUNTS", "COVERAGE",
     "PRECISION_CI", "RECALL_CI", "SPECIFICITY_CI", "COMPLETION_CI",
 )
 
@@ -172,6 +173,11 @@ class ReporterService(Reporter):
         ci = metrics.get("RECALL_CI")
         recall_ci = (f" [{ci['lower']:.2%}, {ci['upper']:.2%}]"
                      if isinstance(ci, dict) else "")
+        coverage = metrics.get("COVERAGE")
+        coverage_txt = (
+            f" 范围外={coverage['out_of_scope']}"
+            if isinstance(coverage, dict) and coverage.get("out_of_scope") else ""
+        )
         return (
             f"{distribution} | TP={measured('TP')} FP={measured('FP')} "
             f"FN={measured('FN')} TN={measured('TN')} "
@@ -180,7 +186,7 @@ class ReporterService(Reporter):
             f"F1={measured('F1', pct=True)} "
             f"特异度={measured('SPECIFICITY', pct=True)} "
             f"完成率={measured('COMPLETION', pct=True)} "
-            f"未完成={measured('INCOMPLETE')}（真值集：{benchmark}）"
+            f"未完成={measured('INCOMPLETE')}{coverage_txt}（真值集：{benchmark}）"
         )
 
     @classmethod

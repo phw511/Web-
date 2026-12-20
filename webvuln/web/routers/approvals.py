@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from webvuln.container import Container
 from webvuln.contracts.authz import ApprovalForbidden, AuthorizationError
+from webvuln.contracts.budget import BudgetExceeded
 from webvuln.web.deps import get_container, get_current_user
 
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
@@ -40,6 +41,11 @@ def decide(body: DecisionIn,
         )
     except ApprovalForbidden as e:
         raise HTTPException(403, str(e))
+    except BudgetExceeded as e:
+        # v1.1.6：预算超限不是鉴权问题也不是参数问题。编排层已把该候选落
+        # INCOMPLETE 并写了 budget_exceeded 证据，这里给一个可读的 409，
+        # 而不是让审批人收到 500。
+        raise HTTPException(409, f"该样本预算已用尽，本次审批未执行：{e}")
     except (AuthorizationError, ValueError) as e:
         raise HTTPException(400, str(e))
     return con.model_dump()

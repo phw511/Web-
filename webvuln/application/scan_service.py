@@ -145,6 +145,10 @@ class ScanService:
                     ),
                 )
                 try:
+                    rounds_before = self._rounds_used(scan_id)
+                    # v1.1.6：先预检再下发——上限已满时连一次模型调用都不该发出
+                    # （记账在决策之后，光靠事后补记会多花一次调用）。
+                    self._assert_round_available(scan_id)
                     decision = self.agent.decide(cand, self.registry, context)
                 except BudgetExceeded:
                     self._drain_llm_traces(scan_id)
@@ -183,6 +187,10 @@ class ScanService:
                     continue
 
                 self._drain_llm_traces(scan_id)
+                # v1.1.6：轮次上限是平台保证，不能只靠 Agent 自觉。Agent 已按
+                # 真实模型调用记账时这里什么都不做；没记账（未注入预算/第三方
+                # 实现）则由编排层补记一次，超限照样停在这里。
+                self._ensure_round_accounted(scan_id, rounds_before)
 
                 if decision.function_name == REJECT_FUNCTION:
                     # "不验证"决策：不执行攻击、不占攻击请求；结论落 REJECTED
@@ -294,14 +302,26 @@ class ScanService:
                     note="人工否决攻击验证，结论如实标注证据不足",
                 )
             else:
-                self._check_time("审批后执行", scan_id)
-                conclusion = self._execute_and_conclude(
-                    scan_id, target, cand, AttackDecision(**{
-                        k: decision[k] for k in
-                        ("id", "candidate_id", "function_name", "reason",
-                         "expected_result", "decision_source", "cache_hit")
-                    }),
-                )
+                try:
+                    self._check_time("审批后执行", scan_id)
+                    conclusion = self._execute_and_conclude(
+                        scan_id, target, cand, AttackDecision(**{
+                            k: decision[k] for k in
+                            ("id", "candidate_id", "function_name", "reason",
+                             "expected_result", "decision_source", "cache_hit")
+                        }),
+                    )
+                except BudgetExceeded as exc:
+                    # v1.1.6：审批时预算已用尽（时间到期、请求已达上限、并发槽
+                    # 占满）——先留痕并把候选落 INCOMPLETE，避免它永远停在 pending
+                    # 而决策表里还挂着"待审批"；再上抛给路由映射成 409，不让
+                    # 审批人收到一个 500 + 一条没人收尾的候选。
+                    self._record_budget_exceeded(scan_id, exc)
+                    self._conclude(
+                        cand, CandidateState.INCOMPLETE, EvidenceLevel.OBSERVED,
+                        decided_by="system:budget", note=str(exc),
+                    )
+                    raise
         finally:
             current_scan_id.reset(token)
 
@@ -370,6 +390,39 @@ class ScanService:
             "kind": exc.kind, "limit": exc.limit, "reason": str(exc),
             "budget": self.budget.snapshot(scan_id) if self.budget else {},
         })
+
+    def _rounds_used(self, scan_id: str) -> int:
+        """当前扫描已登记的决策轮次（v1.1.6，用于判断 Agent 是否记过账）。"""
+        if self.budget is None:
+            return 0
+        getter = getattr(self.budget, "rounds_used", None)
+        return getter(scan_id) if callable(getter) else 0
+
+    def _assert_round_available(self, scan_id: str) -> None:
+        """下发决策前的轮次预检（v1.1.6，不记账）。
+
+        上限已满时在调用 Agent 之前就抛 `BudgetExceeded`，避免"多花一次模型
+        调用才发现超限"。记账仍由 `_ensure_round_accounted` 在决策之后完成。
+        """
+        if self.budget is None:
+            return
+        checker = getattr(self.budget, "assert_round_available", None)
+        if callable(checker):
+            checker(scan_id)
+
+    def _ensure_round_accounted(self, scan_id: str, before: int) -> None:
+        """兜底强制轮次上限（v1.1.6）。
+
+        `LLMAgent`/`RuleAgent` 拿到 budget 时会自己按真实模型调用（或一轮规则
+        决策）记账，此时 `rounds_used` 已增长，这里直接返回。自定义或未注入
+        预算的 Agent 不会记账——由编排层补记一次，超限抛 `BudgetExceeded`，
+        与 v1.1.4 的"每候选前 check_round"等价，只是不再重复计数。
+        """
+        if self.budget is None:
+            return
+        if self._rounds_used(scan_id) > before:
+            return
+        self.budget.check_round(scan_id)
 
     def _drain_llm_traces(self, scan_id: str) -> None:
         """把 Agent 累计的模型调用/缓存命中留痕写成 `llm_call` 证据。"""

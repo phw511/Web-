@@ -52,11 +52,16 @@ class EvaluationService:
         conclusions: ConclusionRepository,
         truth: TruthRepository,
         runs: EvaluationRunRepository,
+        vuln_scope: Optional[list[str]] = None,
     ):
         self.scans = scans
         self.conclusions = conclusions
         self.truth = truth
         self.runs = runs
+        # v1.1.6：生效的检测范围（空 = 全量）。只用于给逐样本打 `in_scope`
+        # 标记与单列覆盖度，**不改变**混淆矩阵口径——范围开关放开的只是
+        # "检测哪些类型"，不是"哪些真值样本可以不判"。
+        self.vuln_scope = list(vuln_scope or [])
 
     # ------------------------------------------------------------------ 真值集加载
     def load_truth_file(self, path: str, benchmark: str) -> int:
@@ -100,6 +105,8 @@ class EvaluationService:
         for entry in truth_rows:
             matched_rows = [r for r in rows if _matches(entry, r)]
             external = _sample_external_status(matched_rows, scan_incomplete)
+            in_scope = (not self.vuln_scope
+                        or str(entry["vuln_type"]) in self.vuln_scope)
             if entry["is_vulnerable"] and external == ExternalStatus.CONFIRMED.value:
                 matched_confirmed_ids.update(r["id"] for r in matched_rows)
             per_sample.append({
@@ -108,6 +115,7 @@ class EvaluationService:
                 "endpoint": entry.get("endpoint", ""),
                 "parameter": entry.get("parameter", ""),
                 "is_vulnerable": bool(entry["is_vulnerable"]),
+                "in_scope": in_scope,
                 "external_status": external,
                 "internal_states": sorted({r["state"] for r in matched_rows}),
                 "conclusion_ids": [r["id"] for r in matched_rows],
@@ -154,6 +162,18 @@ class EvaluationService:
         }
         metrics.update(_sample_metrics(per_sample))
         metrics["by_category"] = _by_category(per_sample)
+        # v1.1.6：覆盖度单列。范围开关之外的样本仍按 §7.1 计入 FN/TN（口径
+        # 不变），但必须能一眼看出"这几条根本没在范围内检测过"，否则召回率
+        # 被稀释了还查不出原因。同时给一份只看范围内的同套指标供交叉核对。
+        in_scope_samples = [s for s in per_sample if s.get("in_scope", True)]
+        out_scope_samples = [s for s in per_sample if not s.get("in_scope", True)]
+        metrics["COVERAGE"] = {
+            "vuln_scope": list(self.vuln_scope) or "全量",
+            "in_scope": len(in_scope_samples),
+            "out_of_scope": len(out_scope_samples),
+            "out_of_scope_samples": [s["sample_id"] for s in out_scope_samples],
+        }
+        metrics["IN_SCOPE_METRICS"] = _sample_metrics(in_scope_samples)
 
         run_id = uid("eval")
         result = {
