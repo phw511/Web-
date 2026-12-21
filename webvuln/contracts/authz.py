@@ -30,15 +30,18 @@ class Authorizer(ABC):
     def submit_target(
         self, username: str, url: str, scope_paths: list[str],
         base_params: dict, justification: str, allow_private: bool = False,
+        catalog_batch_id: str = "",
     ) -> TargetRegistration: ...
 
     @abstractmethod
     def approve_target(
-        self, actor: str, target_id: str, reason: str, allow_private: bool = False
+        self, actor: str, target_id: str, reason: str, allow_private: bool = False,
+        batch_id: str = "",
     ) -> ApprovalRecord: ...
 
     @abstractmethod
-    def reject_target(self, actor: str, target_id: str, reason: str) -> ApprovalRecord: ...
+    def reject_target(self, actor: str, target_id: str, reason: str,
+                      batch_id: str = "") -> ApprovalRecord: ...
 
     @abstractmethod
     def get_target(self, target_id: str) -> Optional[TargetRegistration]: ...

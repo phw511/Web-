@@ -19,10 +19,16 @@ v6（v1.1.4）：
     - `llm_config.api_key_ciphertext`：LLM API Key 改为 AES-GCM 信封密文落库，
       旧明文列 `api_key` 在装配期迁移后清空；
     - `login_attempts` 表：登录失败/成功审计与锁定计数（重启/多进程仍有效）。
+v7（v1.1.8）：
+    - `targets.catalog_batch_id`：清单导入的目标带批次号，扫描面改由清单样本
+      决定（不再交给爬虫），审批按批次完成；
+    - `approvals.batch_id`：批量授权的每条记录都标所属批次——批量不能退化成
+      "一条总记录"，否则抽查单条审批时看不到它对哪批生效；
+    - `catalog_imports` 表：批次号、样本清单、allowed_hosts、来源哈希与审批留痕。
 """
 import sqlite3
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def cols(c, t):
@@ -92,4 +98,29 @@ CREATE TABLE IF NOT EXISTS evaluation_runs(id TEXT PRIMARY KEY,scan_id TEXT NOT 
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_user_time
   ON login_attempts(username, created_at);""")
+    if v < 7:
+        add(c, "targets", "catalog_batch_id", "TEXT NOT NULL DEFAULT ''")
+        add(c, "approvals", "batch_id", "TEXT NOT NULL DEFAULT ''")
+        c.executescript("""CREATE TABLE IF NOT EXISTS catalog_imports(
+  id TEXT PRIMARY KEY,
+  target_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  testbed_version TEXT NOT NULL,
+  rules_version TEXT NOT NULL,
+  sample_count INTEGER NOT NULL,
+  samples TEXT NOT NULL,
+  accounts TEXT NOT NULL,
+  allowed_hosts TEXT NOT NULL DEFAULT '[]',
+  registered_probes TEXT NOT NULL DEFAULT '[]',
+  source_sha256 TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  written_authz_scope TEXT NOT NULL DEFAULT '',
+  imported_by TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  approved_by TEXT,
+  approved_at TEXT,
+  approve_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_imports_target
+  ON catalog_imports(target_id);""")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

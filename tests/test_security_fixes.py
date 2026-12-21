@@ -41,6 +41,7 @@ from webvuln.agent.openai_llm import (
 from webvuln.config import Settings
 from webvuln.contracts.netpolicy import is_restricted_ip
 from webvuln.db.database import Database
+from webvuln.db.migrations import SCHEMA_VERSION
 from webvuln.evidence.keygen import (
     generate_evidence_master_key,
     generate_signing_keypair,
@@ -364,18 +365,26 @@ def test_public_ips_are_allowed(ip):
     assert is_restricted_ip(ip) is False
 
 
-# ------------------------------------------------------------------ 6. 迁移 v6 / 旧库升级
-def test_schema_v6_columns_and_tables(tmp_path):
+# ------------------------------------------------------------------ 6. 迁移版本 / 旧库升级
+def test_schema_current_version_columns_and_tables(tmp_path):
     db = Database(str(tmp_path / "fresh.db"))
-    assert db.one("PRAGMA user_version")["user_version"] == 6
+    assert db.one("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
     assert "token_version" in {r["name"] for r in db.query("PRAGMA table_info(users)")}
     assert "api_key_ciphertext" in {r["name"] for r in db.query("PRAGMA table_info(llm_config)")}
     assert db.one(
         "SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='login_attempts'"
     )
+    # v1.1.8（v7）：清单导入批次与批量授权留痕（新建库必须自带）
+    assert "catalog_batch_id" in {
+        r["name"] for r in db.query("PRAGMA table_info(targets)")}
+    assert "batch_id" in {
+        r["name"] for r in db.query("PRAGMA table_info(approvals)")}
+    assert db.one(
+        "SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='catalog_imports'"
+    )
 
 
-def test_v5_database_upgrades_to_v6(tmp_path):
+def test_v5_database_upgrades_to_current_version(tmp_path):
     path = str(tmp_path / "v5.db")
     conn = sqlite3.connect(path)
     conn.executescript("""
@@ -393,7 +402,10 @@ def test_v5_database_upgrades_to_v6(tmp_path):
     conn.close()
 
     db = Database(path)
-    assert db.one("PRAGMA user_version")["user_version"] == 6
+    assert db.one("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
+    # v7 的新列在同一轮迁移里补齐，旧库升级后照旧能用
+    assert "catalog_batch_id" in {
+        r["name"] for r in db.query("PRAGMA table_info(targets)")}
     user_cols = {r["name"] for r in db.query("PRAGMA table_info(users)")}
     assert "token_version" in user_cols and db.one(
         "SELECT token_version FROM users WHERE username='admin'")["token_version"] == 0

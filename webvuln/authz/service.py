@@ -45,6 +45,9 @@ def _row_to_target(row: dict) -> TargetRegistration:
         expires_at=row["expires_at"], allow_private=bool(row["allow_private"]),
         auth_headers_a=_json_dict(row.get("auth_headers_a")),
         auth_headers_b=_json_dict(row.get("auth_headers_b")),
+        # 旧库没有这一列，迁移后默认空串；`.get` 是为了让"未迁移的库"
+        # 也能读出来（宁可批次号丢失，也不让整个目标列表打不开）。
+        catalog_batch_id=row.get("catalog_batch_id") or "",
     )
 
 
@@ -58,6 +61,7 @@ class AuthorizerService(Authorizer):
         base_params: dict, justification: str, allow_private: bool = False,
         auth_headers_a: Optional[dict] = None,
         auth_headers_b: Optional[dict] = None,
+        catalog_batch_id: str = "",
     ) -> TargetRegistration:
         origin = EgressGateway.origin_of(url)
         if self.db.one("SELECT id FROM targets WHERE url = ?", (origin,)):
@@ -69,16 +73,18 @@ class AuthorizerService(Authorizer):
             allow_private=allow_private,
             auth_headers_a=dict(auth_headers_a or {}),
             auth_headers_b=dict(auth_headers_b or {}),
+            catalog_batch_id=catalog_batch_id,
         )
         self.db.execute(
             "INSERT INTO targets(id,url,scope,base_params,justification,status,"
-            "submitted_by,submitted_at,allow_private,auth_headers_a,auth_headers_b)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "submitted_by,submitted_at,allow_private,auth_headers_a,auth_headers_b,"
+            "catalog_batch_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (reg.id, reg.url, json.dumps(reg.scope_paths),
              json.dumps(reg.base_params), justification, reg.status.value,
              username, reg.submitted_at, int(allow_private),
              json.dumps(reg.auth_headers_a, ensure_ascii=False),
-             json.dumps(reg.auth_headers_b, ensure_ascii=False)),
+             json.dumps(reg.auth_headers_b, ensure_ascii=False),
+             catalog_batch_id),
         )
         return reg
 
@@ -89,7 +95,8 @@ class AuthorizerService(Authorizer):
         return row
 
     def approve_target(
-        self, actor: str, target_id: str, reason: str, allow_private: bool = False
+        self, actor: str, target_id: str, reason: str, allow_private: bool = False,
+        batch_id: str = "",
     ) -> ApprovalRecord:
         row = self._get_row(target_id)
         if row["submitted_by"] == actor:
@@ -109,9 +116,11 @@ class AuthorizerService(Authorizer):
              int(bool(allow_private and private)) if private else int(row["allow_private"]),
              target_id),
         )
-        return self._record(ApprovalKind.TARGET, target_id, "approve", actor, reason)
+        return self._record(ApprovalKind.TARGET, target_id, "approve", actor, reason,
+                            batch_id=batch_id)
 
-    def reject_target(self, actor: str, target_id: str, reason: str) -> ApprovalRecord:
+    def reject_target(self, actor: str, target_id: str, reason: str,
+                      batch_id: str = "") -> ApprovalRecord:
         row = self._get_row(target_id)
         if row["submitted_by"] == actor:
             raise AuthorizationError("提交人与审批人不得为同一人")
@@ -119,7 +128,8 @@ class AuthorizerService(Authorizer):
             "UPDATE targets SET status=?, approved_by=?, approved_at=? WHERE id=?",
             (TargetStatus.REJECTED.value, actor, now_iso(), target_id),
         )
-        return self._record(ApprovalKind.TARGET, target_id, "reject", actor, reason)
+        return self._record(ApprovalKind.TARGET, target_id, "reject", actor, reason,
+                            batch_id=batch_id)
 
     def get_target(self, target_id: str) -> Optional[TargetRegistration]:
         row = self.db.one("SELECT * FROM targets WHERE id = ?", (target_id,))
@@ -134,16 +144,19 @@ class AuthorizerService(Authorizer):
 
     # ---- 攻击审批（分级放行的证据留痕，计划书 4.1） ----
     def _record(self, kind: ApprovalKind, ref_id: str, action: str,
-                actor: str, reason: str) -> ApprovalRecord:
+                actor: str, reason: str, batch_id: str = "") -> ApprovalRecord:
         rec = ApprovalRecord(
             id=uid("apv"), kind=kind, ref_id=ref_id, action=action,
             actor=actor, reason=reason, created_at=now_iso(),
         )
+        # v1.1.8：批量授权也逐条落 approvals，用 batch_id 把"一次授权覆盖的
+        # 整批样本"串起来——批量不能等于"只留一条总记录"，否则抽查其中一条
+        # 审批时看不到它对哪个批次生效。
         self.db.execute(
-            "INSERT INTO approvals(id,kind,ref_id,action,actor,reason,created_at)"
-            " VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO approvals(id,kind,ref_id,action,actor,reason,created_at,batch_id)"
+            " VALUES(?,?,?,?,?,?,?,?)",
             (rec.id, rec.kind.value, rec.ref_id, rec.action, rec.actor,
-             rec.reason, rec.created_at),
+             rec.reason, rec.created_at, batch_id),
         )
         return rec
 

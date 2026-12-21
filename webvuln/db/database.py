@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS targets(
   approved_by TEXT,
   approved_at TEXT,
   expires_at TEXT,
-  allow_private INTEGER DEFAULT 0
+  allow_private INTEGER DEFAULT 0,
+  catalog_batch_id TEXT NOT NULL DEFAULT ''   -- v1.1.8：清单导入批次（手工注册为空）
 );
 CREATE TABLE IF NOT EXISTS scans(
   id TEXT PRIMARY KEY,
@@ -80,7 +81,30 @@ CREATE TABLE IF NOT EXISTS approvals(
   action TEXT NOT NULL,              -- approve / reject
   actor TEXT NOT NULL,
   reason TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  batch_id TEXT NOT NULL DEFAULT ''  -- v1.1.8：批量授权所属批次（单条授权为空）
+);
+-- v1.1.8：第三方公开清单导入批次。40 条样本同属一个 origin，只能注册成
+-- 一个目标，样本级信息（编号/参数名/是否需登录）落在这张表，扫描面由它决定。
+CREATE TABLE IF NOT EXISTS catalog_imports(
+  id TEXT PRIMARY KEY,                    -- 批次号（cbl_xxx）
+  target_id TEXT NOT NULL,
+  mode TEXT NOT NULL,                     -- practice / formal
+  testbed_version TEXT NOT NULL,
+  rules_version TEXT NOT NULL,
+  sample_count INTEGER NOT NULL,
+  samples TEXT NOT NULL,                  -- JSON: list[sample]
+  accounts TEXT NOT NULL,                 -- JSON: list[{role,username,owns_resources}]
+  allowed_hosts TEXT NOT NULL DEFAULT '[]',
+  registered_probes TEXT NOT NULL DEFAULT '[]',
+  source_sha256 TEXT NOT NULL DEFAULT '',
+  source_name TEXT NOT NULL DEFAULT '',
+  written_authz_scope TEXT NOT NULL DEFAULT '',
+  imported_by TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  approved_by TEXT,
+  approved_at TEXT,
+  approve_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS attack_runs(
   id TEXT PRIMARY KEY,

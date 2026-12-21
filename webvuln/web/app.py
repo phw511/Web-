@@ -18,7 +18,9 @@ from webvuln.config import Settings, load_settings
 from webvuln.container import Container
 from webvuln.models.schemas import Role
 from webvuln.web.deps import require_role
-from webvuln.web.routers import approvals, auth, conclusions, evidence, llmconfig, reports, scans, targets
+from webvuln.web.routers import (
+    approvals, auth, catalog, conclusions, evidence, llmconfig, reports, scans, targets,
+)
 
 
 def _cors_origins(settings: Settings) -> list[str]:
@@ -52,8 +54,9 @@ def create_app(settings: Settings | None = None,
             allow_headers=["Authorization", "Content-Type"],
         )
     app.state.container = c
-    for r in (auth.router, targets.router, scans.router, approvals.router,
-              conclusions.router, evidence.router, reports.router, llmconfig.router):
+    for r in (auth.router, targets.router, catalog.router, scans.router,
+              approvals.router, conclusions.router, evidence.router,
+              reports.router, llmconfig.router):
         app.include_router(r)
 
     @app.get("/api/health")

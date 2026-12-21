@@ -66,6 +66,27 @@ def build_parser() -> argparse.ArgumentParser:
     scan = sub.add_parser("scan")
     scan.add_argument("--target", required=True)
     scan.add_argument("--user", default="cli")
+    scan.add_argument("--sample", action="append",
+                      help="清单样本编号（可重复）；导入过清单的目标必填，一次运行一个样本")
+
+    # v1.1.8 跨组对照实验：第三方公开清单的导入与批次授权
+    cat_import = sub.add_parser(
+        "import-catalog", help="导入第三方公开清单 sample_catalog.json（提交人身份）")
+    cat_import.add_argument("--file", required=True, help="sample_catalog.json 路径")
+    cat_import.add_argument("--credentials",
+                            help="独立渠道下发的凭据 JSON（账号 → 请求头）")
+    cat_import.add_argument("--user", default="cli-submitter")
+    cat_import.add_argument("--justification", default="")
+    cat_import.add_argument("--no-allow-private", action="store_true",
+                            help="不预先声明内网目标（回环靶场必须允许，默认允许）")
+
+    cat_approve = sub.add_parser("approve-catalog", help="一次批准整批样本（审批人身份）")
+    cat_approve.add_argument("--batch", required=True)
+    cat_approve.add_argument("--user", default="cli-approver")
+    cat_approve.add_argument("--reason", required=True)
+    cat_approve.add_argument("--no-allow-private", action="store_true")
+
+    cat_list = sub.add_parser("list-catalog", help="列出已导入的清单批次")
 
     replay = sub.add_parser("replay")
     replay.add_argument("--scan", required=True)
@@ -140,8 +161,45 @@ def _cmd_approve_target(args, container: Container) -> None:
 
 
 def _cmd_scan(args, container: Container) -> None:
-    print(json.dumps(container.pipeline.run_scan(args.target, args.user),
-                     ensure_ascii=False))
+    print(json.dumps(container.pipeline.run_scan(
+        args.target, args.user, sample_ids=args.sample or None),
+        ensure_ascii=False))
+
+
+def _cmd_import_catalog(args, container: Container) -> None:
+    from pathlib import Path
+
+    from webvuln.catalog.importer import (
+        file_sha256, parse_catalog, parse_credentials,
+    )
+
+    path = Path(args.file)
+    bundle = parse_catalog(
+        path.read_text(encoding="utf-8"),
+        source_name=path.name, source_sha256=file_sha256(path),
+    )
+    credentials = {}
+    if args.credentials:
+        credentials = parse_credentials(
+            Path(args.credentials).read_text(encoding="utf-8"))
+    result = container.catalog.import_catalog(
+        args.user, bundle, credentials,
+        justification=args.justification,
+        allow_private=not args.no_allow_private,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _cmd_approve_catalog(args, container: Container) -> None:
+    result = container.catalog.approve_batch(
+        args.user, args.batch, args.reason,
+        allow_private=not args.no_allow_private,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _cmd_list_catalog(args, container: Container) -> None:
+    print(json.dumps(container.catalog.list_imports(), ensure_ascii=False, indent=2))
 
 
 def _cmd_replay(args, container: Container) -> None:
@@ -220,6 +278,9 @@ _HANDLERS = {
     "register-target": _cmd_register_target,
     "approve-target": _cmd_approve_target,
     "scan": _cmd_scan,
+    "import-catalog": _cmd_import_catalog,
+    "approve-catalog": _cmd_approve_catalog,
+    "list-catalog": _cmd_list_catalog,
     "replay": _cmd_replay,
     "report": _cmd_report,
     "verify-evidence": _cmd_verify_evidence,

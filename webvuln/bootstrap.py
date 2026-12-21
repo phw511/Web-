@@ -27,6 +27,7 @@ from webvuln.attacker.executor import AttackExecutor
 from webvuln.authz.egress import EgressGateway
 from webvuln.authz.service import AuthorizerService
 from webvuln.budget import BudgetGuard
+from webvuln.catalog.service import CatalogService
 from webvuln.config import Settings
 from webvuln.contracts.agent import DecisionAgent
 from webvuln.contracts.attack import AttackRegistry, default_registry
@@ -164,6 +165,9 @@ def build_components(
     evaluation_runs = EvaluationRunRepository(db)
 
     authorizer = AuthorizerService(db)
+    # v1.1.8：清单导入与批次授权。放在授权层旁边，是因为它唯一的副作用
+    # 就是"替提交人登记目标 + 替审批人一次批准一批"，判定仍由 authorizer 做。
+    catalog = CatalogService(db, authorizer)
     registry = build_registry()
     engine = build_engine(gateway, set(vuln_scope) or None)
     agent = RuntimeConfigAgent(
@@ -180,6 +184,7 @@ def build_components(
     scan_service = ScanService(
         scans, conclusions, authorizer, engine, agent, executor, evidence,
         registry, budget, signer, discoverer, vuln_scope=vuln_scope,
+        catalog=catalog,
     )
     evaluations = EvaluationService(
         scans, conclusions, truth, evaluation_runs, vuln_scope=vuln_scope,
@@ -193,7 +198,7 @@ def build_components(
         authorizer=authorizer, registry=registry, engine=engine, agent=agent,
         executor=executor, pipeline=scan_service, evaluations=evaluations,
         reporter=reporter, scans=scans, conclusions=conclusions, truth=truth,
-        evaluation_runs=evaluation_runs,
+        evaluation_runs=evaluation_runs, catalog=catalog,
         users=UserService(db),
         tokens=TokenService(settings.jwt_secret, settings.jwt_ttl_seconds),
         login_guard=LoginAttemptService(

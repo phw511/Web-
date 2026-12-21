@@ -34,7 +34,7 @@ from webvuln.contracts.budget import (
     BudgetExceeded, BudgetGuardContract, current_scan_id,
 )
 from webvuln.contracts.detector import DetectorEngineContract
-from webvuln.contracts.discovery import DiscoveryContract
+from webvuln.contracts.discovery import CatalogEndpointSource, DiscoveryContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.contracts.signing import ConclusionSigner, build_conclusion_payload
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
@@ -65,6 +65,7 @@ class ScanService:
         signer: Optional[ConclusionSigner] = None,
         discovery: Optional[DiscoveryContract] = None,
         vuln_scope: Optional[list[str]] = None,
+        catalog: Optional[CatalogEndpointSource] = None,
     ):
         self.scans = scans
         self.conclusions = conclusions
@@ -76,13 +77,17 @@ class ScanService:
         self.registry = registry
         self.budget = budget
         self.discovery = discovery
+        # v1.1.8：导入过公开清单的目标，扫描面改由清单样本决定（见
+        # `CatalogEndpointSource` 的说明）。未注入或目标无批次时行为不变。
+        self.catalog = catalog
         # 生效的检测范围（空列表 = 全量）；由组合根从 WEBVULN_VULN_SCOPE 解析
         self.vuln_scope = list(vuln_scope or [])
         # 签署器独立注入：签名能力不该藏在证据存储里（存储只负责存）
         self.signer = signer or getattr(evidence, "signer", None)
 
     # ------------------------------------------------------------------ 扫描主流程
-    def run_scan(self, target_id: str, username: str) -> dict:
+    def run_scan(self, target_id: str, username: str,
+                 sample_ids: Optional[list[str]] = None) -> dict:
         target = self.authorizer.get_target(target_id)
         if target is None or target.status.value != "approved":
             raise AuthorizationError("目标不存在或未获批")
@@ -94,6 +99,8 @@ class ScanService:
         self.evidence.append(scan_id, "scan_start", {
             "target_id": target_id, "url": target.url, "by": username,
             "vuln_scope": list(self.vuln_scope),
+            "catalog_batch_id": target.catalog_batch_id,
+            "sample_ids": list(sample_ids or []),
         })
 
         candidates_count = 0
@@ -104,7 +111,30 @@ class ScanService:
         token = current_scan_id.set(scan_id)
         try:
             self._check_time("发现启动", scan_id)
-            if self.discovery is not None:
+            # v1.1.8：清单导入的目标优先用清单样本当扫描面。爬虫在这类目标上
+            # 必须让路——第三方书面授权只覆盖已登记路径与参数，顺手扩展的
+            # 路径哪怕不喘气也属越界；而且"一运行=一样本"要靠样本编号定位。
+            catalog_scoped: list = []
+            if self.catalog is not None and target.catalog_batch_id:
+                catalog_scoped = list(
+                    self.catalog.endpoints_for(target, sample_ids or None) or [])
+                if not catalog_scoped:
+                    raise AuthorizationError(
+                        f"目标 {target_id} 属于批次 {target.catalog_batch_id}，但清单里"
+                        f"找不到样本 {list(sample_ids or [])}"
+                        "（编号写错或批次样本缺失，拒绝退化成爬虫扫描）"
+                    )
+                self.evidence.append(scan_id, "catalog_scope", {
+                    "batch_id": target.catalog_batch_id,
+                    "count": len(catalog_scoped),
+                    "samples": [{
+                        "sample_id": e.source.split(":")[-1],
+                        "url": e.url,
+                        "params": sorted(e.params),
+                    } for e in catalog_scoped],
+                })
+                discovered = catalog_scoped
+            elif self.discovery is not None:
                 discovered = self.discovery.discover(target)
                 self.evidence.append(scan_id, "discovery", {
                     "endpoints": [e.to_dict() for e in discovered],

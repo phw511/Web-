@@ -68,3 +68,17 @@ class DiscoveryContract(ABC):
         实现必须保证：所有请求经构造时注入的 gateway.send()；不访问 scope
         外路径；受页数/深度上限约束；单个端点失败不影响其余端点。
         """
+
+
+class CatalogEndpointSource(ABC):
+    """导入过公开清单的目标，扫描面来自清单样本而不是爬虫（v1.1.8）。
+
+    为什么要单列契约：实验口径是"一次运行 = 一个样本"，第三方还会在两次运行
+    之间做受控恢复。若沿用爬虫顺手扩展的扫描面，一次运行会同时打到 40 个端点，
+    既跑不完 300 秒预算，也让"哪个样本漏报"无法归因。
+    """
+
+    @abstractmethod
+    def endpoints_for(self, target: "TargetRegistration",
+                      sample_ids: list[str] | None = None) -> list[DiscoveredEndpoint]:
+        """按样本编号取端点；`sample_ids` 为空表示取该目标登记的全部样本。"""

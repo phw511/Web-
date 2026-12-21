@@ -4,8 +4,9 @@
       <h3>发起扫描</h3>
       <select v-model="targetId">
         <option v-for="t in targets.filter(x => x.status === 'approved')" :key="t.id"
-          :value="t.id">{{ t.url }}</option>
+          :value="t.id">{{ t.url }}<span v-if="t.catalog_batch_id">（批次样本）</span></option>
       </select>
+      <input v-if="selectedBatch" v-model="sampleId" placeholder="样本编号，如 S001（留空=全部）" size="24" />
       <button @click="run" :disabled="!targetId">执行检测→决策→攻击→复核</button>
       <pre v-if="result">{{ result }}</pre>
       <p v-if="metrics" class="metrics">
@@ -147,10 +148,21 @@ function sortBy(key) {
 
 async function load() { targets.value = await req('/targets') }
 
+// 清单批次的目标按"一次运行 = 一个样本"执行；样本编号写错会被后端拒绝
+// （不允许悄悄退化成一整批，否则漏报就无法归因到具体样本）。
+const selectedBatch = computed(() => {
+  const t = targets.value.find(x => x.id === targetId.value)
+  return !!(t && t.catalog_batch_id)
+})
+const sampleId = ref('')
+
 async function run() {
   err.value = ''
   try {
-    const r = await post('/scans', { target_id: targetId.value })
+    const body = { target_id: targetId.value }
+    const one = sampleId.value.trim()
+    if (selectedBatch.value && one) body.sample_ids = [one]
+    const r = await post('/scans', body)
     result.value = JSON.stringify(r, null, 2)
     scanId.value = r.scan_id
     await refresh()

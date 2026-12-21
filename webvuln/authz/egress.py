@@ -152,6 +152,27 @@ class EgressGateway:
         if not _in_scope(path, scope):
             raise EgressDenied(f"请求路径超出授权范围: {path} not in {scope}")
 
+        # v1.1.8：清单导入的目标按"白名单等值"放行，而不是目录前缀。
+        # 对方书面授权只覆盖已登记接口与已登记探测路径（如 /.env），
+        # 而 `_in_scope` 是前缀语义——`/ping` 会把 `/ping/.env` 一并放进来，
+        # 那属于越界。这里对这类目标收紧成"只允许清单里出现过的路径"。
+        catalog = self.db.one(
+            "SELECT samples, registered_probes FROM catalog_imports WHERE target_id = ?",
+            (row["id"],))
+        if catalog:
+            try:
+                listed = {normalize_scope_path(s.get("path", "/"))
+                          for s in _json.loads(catalog["samples"] or "[]")}
+                probes = {normalize_scope_path(p)
+                          for p in _json.loads(catalog["registered_probes"] or "[]")}
+            except (TypeError, ValueError):
+                listed, probes = set(), set()
+            if listed and path not in listed | probes:
+                raise EgressDenied(
+                    f"路径不在公开清单的登记范围内: {path}"
+                    f"（登记接口 {len(listed)} 条 + 登记探测 {len(probes)} 条）"
+                )
+
         ip = _resolve_ip(parsed.hostname or "")
         if is_restricted_ip(ip) and not row["allow_private"]:
             raise EgressDenied(

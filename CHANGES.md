@@ -1,5 +1,75 @@
 # 变更清单
 
+## v1.1.8（2026-12-21）：第三方公开清单导入 + 批次授权（跨组对照前置）
+
+> 基准：v1.1.7（commit `d0d6dee`）。起因是第三方 12-21 下发
+> `formal-testbed-v1.0.0-public-pack.zip`（练习集 8 条 / 正式集 40 条，公开清单与封存回执，
+> 不含真值与靶场源码）。原平台的登记单位是"一个目标 + 手填参数"，按实验口径
+> **2 组 × 40 样本 × 3 轮 = 240 次运行**，逐条手抄 + 逐条审批不可执行，故本轮只补
+> "清单→目标"这条通道，不改任何已冻结的检测/指标口径。
+> 实测（2026-12-21，Python 3.10.10 / Windows，venv）：`python -m pytest -q` →
+> **439 passed, 1 skipped, 0 failed**（新增 `tests/test_catalog_import.py` 21 条）；
+> `frontend: npm run build` 通过（42 modules）。
+> **未提交、未推送**：本轮改动仍在工作区，等口径确认后一并提交。
+
+### 一、清单解析与校验（`webvuln/catalog/importer.py`）
+
+- 三层校验，任一不通过直接 `CatalogError` 并带上具体原因：
+  1. 结构：`samples` 必须非空、`sample_count` 与实际条数一致（截断/改过的副本当场拒绝）；
+  2. 授权：`base_url` 主机必须落在 `allowed_hosts`；方法只允许书面授权里的
+     `GET/HEAD/OPTIONS/POST`；路径必须 `/` 开头且不带主机；
+  3. 唯一性：`sample_id` 与 `(method, path)` 都不重复（重复会让样本级结论回指不到编号）。
+- 凭据独立入口 `parse_credentials()`：只接受"账号 → 请求头字典"，不接受用户名密码
+  （平台不做登录，只重放会话，少存一份要保护的东西）。
+- `verify_checksum_dir()`：按清单目录里的 `checksums.sha256` 逐项核对，用于导入前
+  证明"收到的样本目录没被改过"。
+
+### 二、导入落库与目标映射（`webvuln/catalog/service.py` + 迁移 v7）
+
+- 一份清单 → **一个目标**（`targets.url` 唯一，40 条样本同属一个 origin）+
+  **一条批次记录**（`catalog_imports`），样本级信息（编号/参数名/是否需登录/角色）存批次行。
+- 角色映射：清单 `user_std` → 身份 A、`user_mgr` → 身份 B（越权判定需要两个身份）；
+  未注入令牌时返回 `warnings`，并明说"登录态样本只能匿名探测、越权结论最高为疑似"。
+- 迁移 v7：`targets.catalog_batch_id`、`approvals.batch_id`、`catalog_imports` 表。
+  旧库升级后所有既有目标 `catalog_batch_id` 为空，行为与 v1.1.7 完全一致。
+- 重复导入同一 origin 时报错并**指向已有批次号**（含模式、版本、是否已批准），
+  不让人对着"目标已存在"猜。
+
+### 三、批次授权（一次批 40 条，门槛一条不松）
+
+- `POST /api/catalog/{batch_id}/approve`、`webvuln catalog approve-catalog`：
+  一次授权覆盖整批；每条审批仍单独写入 `approvals` 并带同一 `batch_id`，
+  批量不等于"只留一条总记录"。
+- 三条既有门槛原样保留：提交人 ≠ 审批人（双人审批）、内网/回环目标须审批时显式
+  `allow_private`、审批必须填写理由。同一批次不可重复批准。
+
+### 四、扫描面 = 登记样本（不再交给爬虫）
+
+- `ScanService.run_scan(..., sample_ids=[...])`：一次运行只打指定样本，
+  证据链新增 `catalog_scope`（批次号、样本编号、路径、参数）。
+- `EgressGateway.check_and_resolve()` 对导入目标收紧为**白名单等值**：
+  只放行清单登记的接口路径与 `registered_probes`。此前 `_in_scope` 是前缀语义，
+  `/ping` 会把 `/ping/.env` 一并放进来——那已越出对方"仅已登记路径/参数"的书面授权。
+  实测（`test_scan_uses_catalog_sample_instead_of_crawler`）：整轮扫描的请求路径
+  集合严格等于 `{"/ping"}`，配置探测类子路径全部被出口层拦下。
+
+### 五、界面与命令
+
+- 前端 `Targets.vue`：新增"导入第三方公开清单"面板（选文件/粘贴 JSON、凭据 JSON、
+  警告提示）与"清单批次"表（批准整批）；`Scans.vue` 对批次目标显示样本编号输入框。
+- CLI：`import-catalog --file ... [--credentials ...]`、`approve-catalog --batch ... --reason ...`、
+  `list-catalog`；`scan --sample S001` 按样本运行。
+- `scripts/catalog_practice_demo.py`：拿第三方真实的练习清单跑
+  "校验 → 解析 → 导入 → 批次授权 → 单样本扫描面"全链路（离线，不发包），
+  可直接作为实验记录附件复跑。
+
+### 六、本轮明确未做（等外部条件）
+
+- `NO_PROXY` 强制绕过：第三方点名 B 组终端存在动态代理可能截走 `127.0.0.1`，
+  尚未在启动层固化（需现场确认是否真有代理变量，避免盲目改环境）；
+- 匿名结果导出（`public_id` / `repeat` / `external_status` 三字段）与逐次恢复对接待第三方
+  可运行靶场包；演练记录编号规则已定，尚未产出记录。
+
 ## v1.1.6（2026-12-20）：按 A 组代码审核意见修订（第 2/3/4/5/6/7 条）
 
 > 基准：v1.1.5（commit `ae6b919`）。本轮只改被审出的缺陷，不改任何对外承诺的数值口径

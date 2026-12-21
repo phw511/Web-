@@ -246,6 +246,9 @@ class TargetRegistration(BaseModel):
     # 凭证只在出口内使用，不写入证据链与报告。
     auth_headers_a: dict[str, str] = Field(default_factory=dict)
     auth_headers_b: dict[str, str] = Field(default_factory=dict)
+    # v1.1.8：由第三方公开清单批量导入的目标带批次号。扫描面改由清单样本
+    # 决定（不再交给爬虫），审批也按批次一次完成——两者都靠这个字段回指。
+    catalog_batch_id: str = ""
 
     @property
     def has_dual_identity(self) -> bool:
