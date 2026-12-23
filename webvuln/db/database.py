@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS candidates(
   claim TEXT NOT NULL,
   detector TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  evidence_strength TEXT NOT NULL DEFAULT 'confirmed'   -- v1.1.3：confirmed / conditional
+  evidence_strength TEXT NOT NULL DEFAULT 'confirmed',  -- v1.1.3：confirmed / conditional
+  matched_payload TEXT NOT NULL DEFAULT '',            -- v1.1.10：检测阶段命中的载荷
+  object_ids TEXT NOT NULL DEFAULT '[]'                -- v1.1.10：IDOR 观察到的 200 对象编号（JSON 列表）
 );
 CREATE TABLE IF NOT EXISTS decisions(
   id TEXT PRIMARY KEY,

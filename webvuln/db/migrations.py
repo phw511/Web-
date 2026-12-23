@@ -28,10 +28,15 @@ v7（v1.1.8）：
 v8（v1.1.9）：
     - `targets.lfi_markers`：清单侧声明的 LFI 成功标记（样本字段或旁路标注文件
       汇总，JSON 列表）。默认 `'[]'`，旧目标行为不变（回落通用特征表）。
+v9（v1.1.10）：
+    - `candidates.matched_payload`：检测阶段实际命中的载荷（如 UNION），布尔
+      对照无差异时攻击函数据此做回显复核；
+    - `candidates.object_ids`：IDOR 检测阶段实际观察到 200 的对象编号（JSON
+      列表），探针据此选取对象，不再假设对象编号从 1 开始。
 """
 import sqlite3
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def cols(c, t):
@@ -39,7 +44,12 @@ def cols(c, t):
 
 
 def add(c, t, col, ddl):
-    if col not in cols(c, t):
+    existing = cols(c, t)
+    # 迁移夹具可能只建了部分表（例如只建 targets 测目标列）；表不存在时跳过，
+    # 由 database.py 的建表语句负责新库结构。
+    if not existing:
+        return
+    if col not in existing:
         c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {ddl}")
 
 
@@ -128,4 +138,7 @@ CREATE INDEX IF NOT EXISTS idx_catalog_imports_target
   ON catalog_imports(target_id);""")
     if v < 8:
         add(c, "targets", "lfi_markers", "TEXT NOT NULL DEFAULT '[]'")
+    if v < 9:
+        add(c, "candidates", "matched_payload", "TEXT NOT NULL DEFAULT ''")
+        add(c, "candidates", "object_ids", "TEXT NOT NULL DEFAULT '[]'")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

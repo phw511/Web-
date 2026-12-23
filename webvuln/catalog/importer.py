@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -317,6 +318,49 @@ def parse_lfi_markers(raw: str | bytes | dict) -> dict[str, list[str]]:
                 f"样本 {sid} 的 LFI 标记必须是字符串或字符串列表")
         _require(bool(cleaned), f"样本 {sid} 的 LFI 标记为空")
         out[sid] = cleaned
+    return out
+
+
+_ID_NUMBER = re.compile(r"(?<![A-Za-z0-9_])(\d{1,9})(?![A-Za-z0-9_])")
+_ID_RANGE = re.compile(
+    r"(?<![A-Za-z0-9_])(\d{1,9})\s*(?:-|~|～|至|到)\s*(\d{1,9})(?![A-Za-z0-9_])")
+
+# 说明文本可能很啰嗦，只取少量编号做对象发现线索，避免把探测预算耗在猜测上。
+MAX_ID_HINTS = 5
+
+
+def extract_id_hints(*texts, limit: int = MAX_ID_HINTS) -> list[str]:
+    """从清单说明/请求模板中提取对象编号线索（去重、保序、限量）。
+
+    支持单个编号与编号段（`1001-1003` / `1001~1003` / `1001至1003`）。只是
+    线索而非结论：IDOR 检测器只在 1、2 均非 200 时才按这些编号探测。
+    前置/后置字符不是字母数字，避免把 `v1`、`api2` 这类版本号当成编号。
+    """
+    out: list[str] = []
+
+    def add(value: str) -> None:
+        if value and value not in out and len(out) < max(int(limit), 0):
+            out.append(value)
+
+    for text in texts:
+        source = str(text or "")
+        if not source:
+            continue
+        spans: list[tuple[int, int]] = []
+        for match in _ID_RANGE.finditer(source):
+            spans.append((match.start(), match.end()))
+            low, high = int(match.group(1)), int(match.group(2))
+            if low <= high and high - low <= 50:
+                for number in range(low, high + 1):
+                    add(str(number))
+                    if len(out) >= limit:
+                        break
+        for match in _ID_NUMBER.finditer(source):
+            if any(start <= match.start() < end for start, end in spans):
+                continue
+            add(str(int(match.group(1))))
+        if len(out) >= limit:
+            break
     return out
 
 

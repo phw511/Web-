@@ -63,13 +63,16 @@ class ScanRepository:
     def add_candidate(self, candidate: FindingCandidate) -> None:
         self.db.execute(
             "INSERT INTO candidates(id,scan_id,target_id,vuln_type,endpoint,parameter,"
-            "claim,detector,created_at,endpoint_params,evidence_strength)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "claim,detector,created_at,endpoint_params,evidence_strength,"
+            "matched_payload,object_ids)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (candidate.id, candidate.scan_id, candidate.target_id,
              candidate.vuln_type.value, candidate.endpoint, candidate.parameter,
              candidate.claim, candidate.detector, candidate.created_at,
              json.dumps(candidate.endpoint_params, ensure_ascii=False),
-             candidate.evidence_strength.value),
+             candidate.evidence_strength.value,
+             candidate.matched_payload or "",
+             json.dumps(list(candidate.object_ids or []), ensure_ascii=False)),
         )
 
     def get_candidate(self, candidate_id: str) -> Optional[dict]:
@@ -331,4 +334,17 @@ def _unwrap_candidate(row: Optional[dict]) -> Optional[dict]:
         out["endpoint_params"] = parsed if isinstance(parsed, dict) else {}
     elif raw is None:
         out["endpoint_params"] = {}
+    # v1.1.10：IDOR 观察到的对象编号（JSON 列表）同样在仓储边界解析。
+    raw_ids = out.get("object_ids")
+    if isinstance(raw_ids, str):
+        try:
+            parsed_ids = json.loads(raw_ids)
+        except (TypeError, ValueError):
+            parsed_ids = []
+        out["object_ids"] = ([str(x) for x in parsed_ids]
+                             if isinstance(parsed_ids, list) else [])
+    elif raw_ids is None:
+        out["object_ids"] = []
+    if out.get("matched_payload") is None:
+        out["matched_payload"] = ""
     return out

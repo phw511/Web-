@@ -44,8 +44,12 @@ def test_true_condition_returns_all_matching_rows():
     assert _rows(_body(q="book" + SQLI_TRUE_PAYLOAD)) > 0
 
 
-def test_false_condition_returns_no_rows():
-    assert _rows(_body(q="book" + SQLI_FALSE_PAYLOAD)) == 0
+def test_false_condition_returns_fewer_rows_than_true():
+    # 注释符截断了模板尾部的 `%'`，恒假回落为 `name LIKE '%book'`（4 行），
+    # 恒真返回全部商品（8 行），两者差异足够做布尔判定。
+    true_rows = _rows(_body(q="book" + SQLI_TRUE_PAYLOAD))
+    false_rows = _rows(_body(q="book" + SQLI_FALSE_PAYLOAD))
+    assert 0 < false_rows < true_rows
 
 
 def test_true_and_false_differ_enough_to_judge():
@@ -56,25 +60,28 @@ def test_true_and_false_differ_enough_to_judge():
 
 
 @pytest.mark.parametrize("equivalent", [
-    "' AND 1=1 -- ",
-    "' AND '1'='1' -- ",
-    "' AND 2=2 -- ",
-    "' AND 'a'='a' -- ",
+    "' OR 1=1 -- ",
+    "' OR '1'='1' -- ",
+    "' OR 2=2 -- ",
+    "' OR 'a'='a' -- ",
+    "' OR 1 -- ",
 ])
 def test_semantically_equivalent_true_payloads_all_match(equivalent):
-    """判据来自 SQL 语义：写法不同的恒真条件应当得到相同结果集。"""
+    """判据来自 SQL 语义：OR 恒真的等价写法应当得到相同结果集。"""
     reference = _rows(_body(q="book" + SQLI_TRUE_PAYLOAD))
     assert _rows(_body(q="book" + equivalent)) == reference
 
 
 @pytest.mark.parametrize("equivalent", [
-    "' AND 1=2 -- ",
-    "' AND '1'='2' -- ",
-    "' AND 2=3 -- ",
-    "' AND 'a'='b' -- ",
+    "' OR 1=2 -- ",
+    "' OR '1'='2' -- ",
+    "' OR 2=3 -- ",
+    "' OR 'a'='b' -- ",
 ])
-def test_semantically_equivalent_false_payloads_all_match(equivalent):
-    assert _rows(_body(q="book" + equivalent)) == 0
+def test_semantically_equivalent_false_or_payloads_keep_original_matches(equivalent):
+    """OR 恒假的等价写法应当得到与基准恒假载荷相同的结果集。"""
+    reference = _rows(_body(q="book" + SQLI_FALSE_PAYLOAD))
+    assert _rows(_body(q="book" + equivalent)) == reference
 
 
 def test_bare_quote_produces_real_sql_error():

@@ -41,8 +41,13 @@ class DetectorEngine(DetectorEngineContract):
                         (getattr(target, "lfi_markers", None) or ())
                         if str(m).strip())
         if endpoints:
-            specs = [ep.to_spec().model_copy(update={"lfi_markers": markers})
-                     for ep in endpoints]
+            specs = [
+                ep.to_spec().model_copy(update={
+                    "lfi_markers": markers,
+                    "id_hints": tuple(getattr(ep, "id_hints", ()) or ()),
+                })
+                for ep in endpoints
+            ]
         else:
             specs = [HttpSpec(url=target.url, params=dict(target.base_params),
                               lfi_markers=markers)]

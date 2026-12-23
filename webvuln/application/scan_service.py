@@ -539,7 +539,8 @@ class ScanService:
 
 CANDIDATE_FIELDS = ("id", "scan_id", "target_id", "vuln_type", "endpoint",
                     "parameter", "claim", "detector", "created_at",
-                    "endpoint_params", "evidence_strength")
+                    "endpoint_params", "evidence_strength",
+                    "matched_payload", "object_ids")
 
 
 def _elapsed_since(created_at: str | None) -> float:

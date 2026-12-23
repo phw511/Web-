@@ -22,11 +22,13 @@ from webvuln.attacker.attacks.lfi_probe import (
 )
 from webvuln.attacker.attacks.sqli_probe import SQLiBooleanProbe
 from webvuln.catalog.importer import (
-    CatalogError, parse_catalog, parse_lfi_markers,
+    CatalogError, extract_id_hints, parse_catalog, parse_lfi_markers,
 )
 from webvuln.contracts.verdict import (
     SQLI_FALSE_PAYLOAD, SQLI_NUM_FALSE_PAYLOAD, SQLI_NUM_TRUE_PAYLOAD,
-    SQLI_TRUE_PAYLOAD, lfi_content_verdict, sqli_boolean_pairs,
+    SQLI_QUOTED_NUM_FALSE_PAYLOAD, SQLI_QUOTED_NUM_TRUE_PAYLOAD,
+    SQLI_TRUE_PAYLOAD, SQLI_UNION_PAYLOAD, lfi_content_verdict,
+    sqli_boolean_pairs,
 )
 from webvuln.db.database import Database
 from webvuln.detector.engine import DetectorEngine
@@ -134,12 +136,18 @@ class _NumericSqlSite:
 def test_sqli_boolean_pairs_prefer_matching_context():
     numeric = (SQLI_NUM_TRUE_PAYLOAD, SQLI_NUM_FALSE_PAYLOAD)
     quoted = (SQLI_TRUE_PAYLOAD, SQLI_FALSE_PAYLOAD)
-    assert sqli_boolean_pairs("1") == (numeric, quoted)
-    assert sqli_boolean_pairs("42") == (numeric, quoted)
-    assert sqli_boolean_pairs("") == (quoted, numeric)      # 清单导入的空参
-    assert sqli_boolean_pairs("book") == (quoted, numeric)
-    for payload in (*numeric, *quoted):
+    quoted_num = (SQLI_QUOTED_NUM_TRUE_PAYLOAD, SQLI_QUOTED_NUM_FALSE_PAYLOAD)
+    assert sqli_boolean_pairs("1") == (numeric, quoted, quoted_num)
+    assert sqli_boolean_pairs("42") == (numeric, quoted, quoted_num)
+    assert sqli_boolean_pairs("") == (quoted, quoted_num, numeric)  # 清单空参
+    assert sqli_boolean_pairs("book") == (quoted, quoted_num)
+    for payload in (*numeric, *quoted, *quoted_num):
         assert payload.rstrip().endswith("--")
+    # v1.1.10：引号形态改成 OR 语境，并补前导单引号+数值形态
+    assert "' OR '1'='1' -- " == SQLI_TRUE_PAYLOAD
+    assert "' OR '1'='2' -- " == SQLI_FALSE_PAYLOAD
+    assert "' OR 1=1 -- " == SQLI_QUOTED_NUM_TRUE_PAYLOAD
+    assert "' OR 1=2 -- " == SQLI_QUOTED_NUM_FALSE_PAYLOAD
 
 
 def test_sqli_numeric_context_empty_param_confirmed_by_detector_and_attack():
@@ -149,12 +157,15 @@ def test_sqli_numeric_context_empty_param_confirmed_by_detector_and_attack():
     assert verdict.matched is True
     assert "超过阈值" in verdict.reason
 
-    # 同一份响应，攻击函数必须给出同一结论：引号形态 4 次不中、数值形态 4 次命中
+    # 同一份响应，攻击函数必须给出同一结论：两种引号形态（共 8 次）不中，
+    # 纯数值形态 4 次命中；全部不中才会额外发 UNION 回显复核。
     site = _NumericSqlSite()
     result = SQLiBooleanProbe().execute(
         site, _cand(VulnType.SQLI, "id", base.url), base, "d1")
     assert result.matched is True
-    assert len(site.specs) == 8
+    assert len(site.specs) == 12
+    assert site.specs[0].params["id"] == SQLI_TRUE_PAYLOAD
+    assert site.specs[4].params["id"] == SQLI_QUOTED_NUM_TRUE_PAYLOAD
     assert site.specs[-1].params["id"] == SQLI_NUM_FALSE_PAYLOAD
 
 
@@ -166,10 +177,45 @@ def test_sqli_numeric_context_digit_value_tries_numeric_first_and_stops():
     assert len(site.specs) == 4, "数值形态命中即停，不应再发引号形态"
 
 
-def test_sqli_string_context_empty_param_still_confirmed():
+def test_sqli_string_context_or_payload_confirmed():
+    # OR 恒真返回全量（8 行）、恒假回落到原始匹配（4 行），差分足够判定。
     site = SemanticSite({"q": "sql"})
-    base = HttpSpec(url="http://t.example.com/", params={"q": ""})
+    base = HttpSpec(url="http://t.example.com/", params={"q": "book"})
     assert SQLiDetector()._boolean_signal(site, base, "q").matched is True
+    assert site.requests[0].params["q"] == "book" + SQLI_TRUE_PAYLOAD
+
+
+def _union_only_handler(spec: HttpSpec) -> ResponseSnapshot:
+    value = spec.params.get("q", "")
+    if SQLI_UNION_PAYLOAD in value:
+        return _resp(200, "injected rows " * 120)
+    return _resp(200, "plain result page")
+
+
+def test_sqli_detector_records_union_payload_and_probe_replays_it():
+    gw = _FnGateway(_union_only_handler)
+    base = HttpSpec(url="http://t.example.com/search", params={"q": ""})
+    cands = SQLiDetector().detect(gw, _target(), base, "s1")
+    assert len(cands) == 1
+    assert cands[0].matched_payload == SQLI_UNION_PAYLOAD
+    assert "联合型信号" in cands[0].claim
+
+    probe_gw = _FnGateway(_union_only_handler)
+    result = SQLiBooleanProbe().execute(probe_gw, cands[0], base, "d1")
+    assert result.matched is True
+    assert len(probe_gw.specs) == 16          # 12 次布尔 + 4 次回显复核
+    assert probe_gw.specs[12].params["q"] == SQLI_UNION_PAYLOAD
+    assert "回显复核" in result.response_excerpt
+
+
+def test_sqli_probe_falls_back_to_standard_union_when_candidate_has_no_record():
+    gw = _FnGateway(_union_only_handler)
+    base = HttpSpec(url="http://t.example.com/search", params={"q": ""})
+    cand = _cand(VulnType.SQLI, "q", base.url)     # 旧候选没有 matched_payload
+    result = SQLiBooleanProbe().execute(gw, cand, base, "d1")
+    assert result.matched is True
+    assert len(gw.specs) == 16
+    assert gw.specs[12].params["q"] == SQLI_UNION_PAYLOAD
 
 
 # ==================================================================== IDOR
@@ -199,23 +245,102 @@ def test_idor_pairwise_fallback_when_baseline_unavailable():
     base = HttpSpec(url="http://t.example.com/order", params={"id": ""})
     gw = _QueueGateway([
         _resp(404, "no such object"), _resp(404, "no such object"),   # 基线 id=1
-        _resp(404, "object 1 missing"), _resp(404, "object 1 missing"),
-        _resp(200, "object 2 " * 80), _resp(200, "object 2 " * 80),
+        _resp(200, "object 2 " * 80), _resp(200, "object 2 " * 80),   # id=2
     ])
     cands = IDORDetector().detect(gw, _target(), base, "s1")
     assert len(cands) == 1
     assert "对象(id=1)" in cands[0].claim and "对象(id=2)" in cands[0].claim
     assert cands[0].response_status == 200
+    assert cands[0].object_ids == ["1", "2"]
 
 
 def test_idor_pairwise_fallback_rejects_both_non_200():
     base = HttpSpec(url="http://t.example.com/order", params={"id": ""})
-    gw = _QueueGateway([
-        _resp(404, "no such object"), _resp(404, "no such object"),
-        _resp(404, "missing"), _resp(404, "missing"),
-        _resp(404, "x" * 400), _resp(404, "x" * 400),
-    ])
+    gw = _FnGateway(lambda spec: _resp(404, "x" * 400))
     assert IDORDetector().detect(gw, _target(), base, "s1") == []
+    # 基线 1（2 次）+ 2（2 次）+ 扩大探测 3/4/5（各 2 次）
+    assert len(gw.specs) == 10
+    assert [s.params["id"] for s in gw.specs[4:]] == ["3", "3", "4", "4", "5", "5"]
+
+
+def _id_object_handler(spec: HttpSpec) -> ResponseSnapshot:
+    ident = spec.params.get("id", "")
+    if ident == "4":
+        return _resp(200, "object 4 " * 40)
+    if ident == "5":
+        return _resp(200, "object 5 " * 90)
+    return _resp(404, "not found")
+
+
+def test_idor_empty_param_discovers_observed_200_ids_3_to_5():
+    base = HttpSpec(url="http://t.example.com/order", params={"id": ""})
+    gw = _FnGateway(_id_object_handler)
+    cands = IDORDetector().detect(gw, _target(), base, "s1")
+    assert len(cands) == 1
+    assert cands[0].object_ids == ["4", "5"]
+    assert "对象(id=4)" in cands[0].claim and "对象(id=5)" in cands[0].claim
+    # 1、2、3 均非 200；找到 4、5 两个 200 后停止，不再继续无谓探测
+    assert [s.params["id"] for s in gw.specs] == [
+        "1", "1", "2", "2", "3", "3", "4", "4", "5", "5"]
+
+    # 审批后的两个探针都使用检测阶段观察到的编号，而不是从 1 猜起
+    read_gw = _FnGateway(_id_object_handler)
+    res = IDORReadProbe().execute(read_gw, cands[0], base, "d1")
+    assert res.matched is False and res.suspected is True
+    assert [s.params["id"] for s in read_gw.specs] == ["4", "5", "4", "5"]
+
+    access_gw = _QueueGateway(
+        [_resp(200, "object 4 " * 40)], identity_b=True,
+        b_responses=[_resp(200, "object 4 " * 40), _resp(200, "object 4 " * 40)])
+    access = IDORAccessProbe().execute(access_gw, cands[0], base, "d2")
+    assert access.matched is True
+    assert [s.params["id"] for s in access_gw.specs] == ["4"]
+    assert [s.params["id"] for s in access_gw.b_specs] == ["4", "4"]
+
+
+def test_idor_empty_param_uses_catalog_id_hints_when_1_to_5_missing():
+    def handler(spec: HttpSpec) -> ResponseSnapshot:
+        ident = spec.params.get("id", "")
+        if ident == "1001":
+            return _resp(200, "order 1001 " * 30)
+        if ident == "1002":
+            return _resp(200, "order 1002 " * 80)
+        return _resp(404, "not found")
+
+    base = HttpSpec(url="http://t.example.com/order", params={"id": ""},
+                    id_hints=("1001", "1002"))
+    gw = _FnGateway(handler)
+    cands = IDORDetector().detect(gw, _target(), base, "s1")
+    assert len(cands) == 1
+    assert cands[0].object_ids == ["1001", "1002"]
+    assert "对象(id=1001)" in cands[0].claim
+    assert [s.params["id"] for s in gw.specs[-4:]] == [
+        "1001", "1001", "1002", "1002"]
+
+
+def test_idor_anchor_1_ok_but_2_missing_discovers_next_200_object():
+    def handler(spec: HttpSpec) -> ResponseSnapshot:
+        ident = spec.params.get("id", "")
+        if ident == "1":
+            return _resp(200, "object 1 " * 100)
+        if ident == "5":
+            return _resp(200, "object 5 " * 20)
+        return _resp(404, "not found")
+
+    base = HttpSpec(url="http://t.example.com/order", params={"id": ""})
+    gw = _FnGateway(handler)
+    cands = IDORDetector().detect(gw, _target(), base, "s1")
+    assert len(cands) == 1
+    assert cands[0].object_ids == ["1", "5"]
+    assert "对象(id=1)" in cands[0].claim and "对象(id=5)" in cands[0].claim
+
+
+def test_extract_id_hints_handles_ranges_and_ignores_version_numbers():
+    assert extract_id_hints("订单编号 1001-1003", "GET /api/v1/orders?id=2001") == [
+        "1001", "1002", "1003", "2001"]
+    assert extract_id_hints("接口 /api/v2/items，编号 3001、3002") == ["3001", "3002"]
+    assert extract_id_hints("") == []
+    assert len(extract_id_hints("1 2 3 4 5 6 7 8 9")) == 5
 
 
 def test_idor_non_empty_param_keeps_old_baseline_rule():
@@ -289,6 +414,45 @@ def _flag_handler(spec: HttpSpec) -> ResponseSnapshot:
     if "../" in page or "etc" in page:
         return _resp(200, "<pre>secret FLAG{pr4ct1ce_lfi_99}</pre>")
     return _resp(200, "<html>welcome home</html>")
+
+
+def test_lfi_restricted_key_value_needs_clean_baseline():
+    body = "<pre>key=[pr4ct1ce-secret-42]</pre>"
+    pending = lfi_content_verdict(body, "../../etc/passwd")
+    assert pending.matched is False and pending.needs_baseline is True
+    assert pending.marker == "key=[pr4ct1ce-secret-42]"
+    assert pending.kind == "restricted"
+
+    fresh = lfi_content_verdict(
+        body, "../../etc/passwd", baseline_body="<html>home</html>")
+    assert fresh.matched is True and fresh.kind == "restricted"
+    assert "受限正文形态" in fresh.reason
+
+    same = lfi_content_verdict(body, "../../etc/passwd", baseline_body=body)
+    assert same.matched is False
+
+
+def test_lfi_detector_and_probe_hit_key_value_with_baseline():
+    def handler(spec: HttpSpec) -> ResponseSnapshot:
+        page = spec.params.get("page", "")
+        if "../" in page or "etc" in page:
+            return _resp(200, "<pre>key=[pr4ct1ce-secret-42]</pre>")
+        return _resp(200, "<html>welcome home</html>")
+
+    gw = _FnGateway(handler)
+    base = HttpSpec(url="http://t.example.com/page", params={"page": "home"})
+    cands = LFIDetector().detect(gw, _target(), base, "s1")
+    assert len(cands) == 1
+    assert "受限正文形态" in cands[0].claim
+    assert len(gw.specs) == 2 and gw.specs[1].params["page"] == "home"
+
+    probe_gw = _QueueGateway([
+        _resp(200, "<pre>key=[pr4ct1ce-secret-42]</pre>"),
+        _resp(200, "<html>welcome home</html>"),
+    ])
+    result = LFITraversalProbe().execute(probe_gw, cands[0], base, "d1")
+    assert result.matched is True
+    assert len(probe_gw.specs) == 2
 
 
 def test_lfi_detector_hits_flag_marker_with_baseline_check():
@@ -470,3 +634,54 @@ def test_v7_database_upgrades_with_lfi_markers_column(tmp_path):
     cols = {r["name"] for r in db.query("PRAGMA table_info(targets)")}
     assert "lfi_markers" in cols
     assert db.one("SELECT lfi_markers FROM targets WHERE id='t1'")["lfi_markers"] == "[]"
+
+
+# ================================================ v1.1.10：提示、迁移与持久化
+def test_import_without_lfi_markers_warns_about_third_party_annotation(container):
+    result = container.catalog.import_catalog(
+        "sub1", parse_catalog(_catalog()), {})
+    assert any("lfi_markers" in w and "第三方" in w for w in result["warnings"])
+
+
+def test_import_with_markers_does_not_emit_missing_marker_warning(container):
+    bundle = parse_catalog(_catalog()).with_lfi_markers(
+        {"PRAC-003": ["WVLFI-OK-7c1"]})
+    result = container.catalog.import_catalog("sub1", bundle, {})
+    assert not any("未提供 LFI 成功标记" in w for w in result["warnings"])
+
+
+def test_catalog_endpoints_carry_id_hints_from_description(container):
+    data = _catalog()
+    data["samples"][0]["input_description"] = "订单编号 4001-4002"
+    result = container.catalog.import_catalog("sub1", parse_catalog(data), {})
+    target = container.authorizer.get_target(result["target_id"])
+    endpoints = container.catalog.endpoints_for(target)
+    by_source = {e.source.split(":")[-1]: e for e in endpoints}
+    assert by_source["PRAC-001"].id_hints == ("4001", "4002")
+    assert by_source["PRAC-003"].id_hints == ()
+
+
+def test_candidate_new_evidence_fields_persist(container):
+    cand = _cand(VulnType.SQLI, "q", "http://t.example.com/search").model_copy(
+        update={"matched_payload": SQLI_UNION_PAYLOAD, "object_ids": ["4", "5"]})
+    container.scans.add_candidate(cand)
+    row = container.scans.get_candidate(cand.id)
+    assert row["matched_payload"] == SQLI_UNION_PAYLOAD
+    assert row["object_ids"] == ["4", "5"]
+
+
+def test_v8_database_upgrades_with_candidate_evidence_columns(tmp_path):
+    path = str(tmp_path / "v8.db")
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE candidates(id TEXT PRIMARY KEY, created_at TEXT NOT NULL);"
+        "INSERT INTO candidates VALUES('c1','2026-01-01');"
+        "PRAGMA user_version=8;")
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    cols = {r["name"] for r in db.query("PRAGMA table_info(candidates)")}
+    assert {"matched_payload", "object_ids"} <= cols
+    row = db.one("SELECT matched_payload, object_ids FROM candidates WHERE id='c1'")
+    assert row["matched_payload"] == "" and row["object_ids"] == "[]"

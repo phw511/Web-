@@ -19,7 +19,7 @@ from typing import Optional
 from webvuln.authz.service import AuthorizerService
 from webvuln.catalog.importer import (
     DEFAULT_IDENTITY_A_ROLE, DEFAULT_IDENTITY_B_ROLE, CatalogBundle,
-    CatalogError, CatalogSample,
+    CatalogError, CatalogSample, extract_id_hints,
 )
 from webvuln.contracts.authz import AuthorizationError
 from webvuln.contracts.discovery import DiscoveredEndpoint
@@ -85,6 +85,14 @@ class CatalogService:
         # v1.1.9：清单声明（样本字段 + 旁路标注文件）的 LFI 成功标记随目标落库，
         # 由检测引擎透传到 LFI 检测器与中危审批后的探针（targets.lfi_markers）。
         markers = bundle.all_lfi_markers()
+        if not markers:
+            # v1.1.10：没有标注时显式提示。受限正文类样本（返回业务正文而非
+            # 系统文件行/flag{...}/key=[value] 等通用特征）只能靠第三方标注确认。
+            warnings.append(
+                "未提供 LFI 成功标记（lfi_markers）：受限正文类样本无法只靠通用"
+                "特征可靠确认，需要第三方随公开包下发标注文件，并通过 "
+                "--lfi-markers（或 API 的 lfi_markers 参数）导入"
+            )
         try:
             target = self.authorizer.submit_target(
                 username, bundle.origin, bundle.scope_paths(), {},
@@ -241,6 +249,8 @@ class CatalogService:
                 url=f"{origin}{s.path}", params=s.param_map(),
                 source=f"catalog:{batch_id}:{s.sample_id}", depth=0,
                 form_method=s.method if s.method in ("GET", "POST") else "GET",
+                # v1.1.10：说明/请求模板里的对象编号作为 IDOR 发现线索透传。
+                id_hints=extract_id_hints(s.input_description, s.request_template),
             )
             for s in samples
         ]

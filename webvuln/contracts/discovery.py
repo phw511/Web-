@@ -39,12 +39,15 @@ class DiscoveredEndpoint:
         source: str = "seed",
         depth: int = 0,
         form_method: str = "GET",
+        id_hints: list[str] | tuple[str, ...] = (),
     ):
         self.url = url
         self.params = dict(params)
         self.source = source
         self.depth = depth
         self.form_method = form_method
+        # v1.1.10：清单说明/请求模板里解析出的对象编号提示（进程内元数据）。
+        self.id_hints = tuple(str(h) for h in id_hints if str(h).strip())
 
     def to_spec(self) -> HttpSpec:
         return HttpSpec(url=self.url, params=dict(self.params),
@@ -55,6 +58,7 @@ class DiscoveredEndpoint:
             "url": self.url, "params": dict(self.params),
             "source": self.source, "depth": self.depth,
             "form_method": self.form_method,
+            "id_hints": list(self.id_hints),
         }
 
 

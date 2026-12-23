@@ -5,7 +5,8 @@
 - 布尔型：恒真/恒假条件的响应长度差超过阈值，**且两个探测各自重放逐字节一致**。
 
 v1.0.2 的两处变化：
-1. 载荷改为带尾部闭合引号与注释符的完整形态（`' AND '1'='1' -- `）。原来的
+1. 载荷改为带尾部闭合引号与注释符的完整形态（v1.1.10 起为 OR 语境
+   `' OR '1'='1' -- `，另有两种数值/引号数值形态）。原来的
    `' AND '1'='1` 在 `LIKE '%{input}%'` 这类拼接位置会被模板残留的 `%'` 吃掉，
    恒真恒假都返回 0 行，布尔检测形同废纸。详见 `contracts/verdict.py` 的说明。
 2. 判定逻辑改为调用 `differential_verdict()`，与攻击函数同一份实现。之前两边
@@ -23,6 +24,7 @@ from webvuln.contracts.verdict import (
     differential_verdict,
     error_keyword_verdict,
     length_ratio,
+    sql_control_payload,
     sqli_boolean_pairs,
     timing_verdict,
 )
@@ -45,10 +47,16 @@ class SQLiDetector(BaseDetector):
         return gateway.send(spec)
 
     def _boolean_signal(self, gateway, base: HttpSpec, param: str) -> DiffVerdict:
-        """布尔型判定：按取值类型排序的两种载荷形态依次尝试，命中即停。
+        verdict, _payload = self._boolean_signal_detail(gateway, base, param)
+        return verdict
 
-        第一种形态长度差未达阈值（或复验不一致）时才发第二种形态的请求；
-        只有两种都不成立才判不命中。差异不足阈值时不复验——省两次请求。
+    def _boolean_signal_detail(self, gateway, base: HttpSpec, param: str
+                               ) -> tuple[DiffVerdict, str]:
+        """布尔型判定：按取值类型排序的三种载荷形态依次尝试，命中即停。
+
+        返回 (判定, 命中的恒真载荷)；未命中时载荷为空串。第一种形态长度差
+        未达阈值（或复验不一致）时才发下一种形态的请求，差异不足阈值时不
+        复验——省两次请求。
         """
         last = DiffVerdict(False, "恒真/恒假响应长度差异未达阈值")
         for true_payload, false_payload in sqli_boolean_pairs(
@@ -65,22 +73,23 @@ class SQLiDetector(BaseDetector):
                 label_a="恒真条件", label_b="恒假条件",
             )
             if last.matched:
-                return last
-        return last
+                return last, true_payload
+        return last, ""
 
     @staticmethod
     def _control_payload(payload: str) -> str:
-        """与探测载荷等长的惰性对照。
-
-        回显型站点会把载荷原样打印出来，响应长度天然变长；把它当成
-        "联合查询注入了结果集"就是 D5 的误报。等长对照与载荷只差内容、
-        不差长度，两者响应的差异才可能来自 SQL 语义。
-        """
-        prefix = "wvctl"
-        return prefix + "z" * max(len(payload) - len(prefix), 1)
+        """与探测载荷等长的惰性对照（口径单点定义在 contracts/verdict.py）。"""
+        return sql_control_payload(payload)
 
     def _supplementary_signal(self, gateway, base: HttpSpec, param: str,
                              baseline_resp) -> str:
+        reason, _payload = self._supplementary_detail(
+            gateway, base, param, baseline_resp)
+        return reason
+
+    def _supplementary_detail(self, gateway, base: HttpSpec, param: str,
+                              baseline_resp) -> tuple[str, str]:
+        """补充载荷（联合/堆叠/时间）判定，返回 (信号说明, 命中的载荷)。"""
         for tag, payload, desc in SQLI_PAYLOAD_VARIANTS[2:]:
             try:
                 probe = self._probe(gateway, base, param, payload)
@@ -98,7 +107,7 @@ class SQLiDetector(BaseDetector):
                     int(getattr(replay, "elapsed_ms", 0) or 0),
                 )
                 if verdict.matched:
-                    return f"{tag}型信号：{desc}；{verdict.reason}"
+                    return f"{tag}型信号：{desc}；{verdict.reason}", payload
                 continue
 
             control = self._control_payload(payload)
@@ -114,8 +123,8 @@ class SQLiDetector(BaseDetector):
                 label_a=f"{tag}载荷", label_b="等长对照",
             )
             if verdict.matched:
-                return f"{tag}型信号：{desc}；{verdict.reason}"
-        return ""
+                return f"{tag}型信号：{desc}；{verdict.reason}", payload
+        return "", ""
 
     def detect(
         self,
@@ -141,6 +150,7 @@ class SQLiDetector(BaseDetector):
             signals: list[str] = []
             error_excerpt = ""
             status = 200
+            matched_payload = ""
             try:
                 # v1.1.0：遍历载荷库，但仍是"每参数最多一个候选"。
                 # 错误型/布尔型沿用原判定（严格重放），联合/堆叠/时间型
@@ -148,24 +158,29 @@ class SQLiDetector(BaseDetector):
                 error_body = self._probe(gateway, base, pname,
                                          SQLI_PAYLOAD_VARIANTS[0][1]).body
                 error_verdict = error_keyword_verdict(error_body)
-                bool_verdict = self._boolean_signal(gateway, base, pname)
+                bool_verdict, bool_payload = self._boolean_signal_detail(
+                    gateway, base, pname)
 
                 if error_verdict.matched:
                     error_excerpt = error_body[:200].replace("\n", " ")
                     signals.append(
                         f"错误型信号：{error_verdict.reason}，摘录「{error_excerpt}」")
                     status = 500
+                    matched_payload = SQLI_PAYLOAD_VARIANTS[0][1]
                 if bool_verdict.matched:
                     signals.append(
                         f"布尔型信号：{bool_verdict.reason}（基线 {len(baseline)} 字节）")
+                    if not matched_payload:
+                        matched_payload = bool_payload
 
                 if not signals and baseline_stable:
                     # 补充载荷：联合/堆叠与等长对照比较，时间型只看耗时。
                     # 判据仍是严格复验 + DIFF_THRESHOLD，不引入宽松阈值。
-                    extra = self._supplementary_signal(
+                    extra, extra_payload = self._supplementary_detail(
                         gateway, base, pname, baseline_resp)
                     if extra:
                         signals.append(extra)
+                        matched_payload = extra_payload
             except PROBE_FAILURES:  # 网络错误等：该参数跳过，不误报
                 continue
 
@@ -180,5 +195,8 @@ class SQLiDetector(BaseDetector):
                 claim=claim, detector=self.name, created_at=now_iso(),
                 response_excerpt=error_excerpt[:400] or signals[0][:400],
                 response_status=status,
+                # v1.1.10：记录检测阶段实际命中的载荷，布尔无差异时攻击
+                # 函数可精确重放（尤其是 UNION 回显复核），不必盲猜。
+                matched_payload=matched_payload,
             ))
         return candidates

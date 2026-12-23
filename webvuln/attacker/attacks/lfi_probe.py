@@ -1,7 +1,8 @@
 """lfi_traversal_probe：本地文件包含验证型攻击函数（中危，需人工审批）。
 
 验证逻辑：对候选参数注入路径穿越载荷读取 /etc/passwd，响应出现系统文件
-特征行、清单声明标记或通用标记类返回（flag{...} 等）即判定命中。
+特征行、清单声明标记、通用标记类返回（flag{...} 等）或受限正文形态
+（key=[value] 等）即判定命中。
 判定与检测器共用 `contracts/verdict.py` 的 `lfi_content_verdict`（不许各写一份）。
 
 只读 GET，但主动读取服务器文件系统，影响面大于布尔/反射探测，
@@ -44,11 +45,11 @@ class LFITraversalProbe(AttackFunction):
         reversible=True,
         side_effects=(
             "1–2 次只读 GET 请求，路径穿越读取服务器文件系统"
-            "（命中通用标记类返回时追加一次未注入基线对照）"
+            "（命中标记类/受限正文返回时追加一次未注入基线对照）"
         ),
         expected_signal=(
             "响应命中系统文件特征（root:x:0:0: 等）、清单声明标记或"
-            "未注入基线中不存在的标记类返回（flag{...} 等）"
+            "未注入基线中不存在的标记类返回（flag{...} 等）或受限正文（key=[value] 等）"
         ),
     )
 
@@ -106,11 +107,11 @@ class LFISensitiveFileProbe(AttackFunction):
         reversible=True,
         side_effects=(
             "1–2 次只读 GET 请求，尝试读取服务器口令文件 /etc/shadow"
-            "（命中通用标记类返回时追加一次未注入基线对照）"
+            "（命中标记类/受限正文返回时追加一次未注入基线对照）"
         ),
         expected_signal=(
             "响应命中口令文件特征行（root:x:0:0: / daemon:x: 等）、清单声明标记或"
-            "未注入基线中不存在的标记类返回（flag{...} 等）"
+            "未注入基线中不存在的标记类返回（flag{...} 等）或受限正文（key=[value] 等）"
         ),
         signal_tags=("敏感文件", "sensitive_file", "shadow", "直探"),
     )

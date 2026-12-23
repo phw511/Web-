@@ -33,9 +33,14 @@ from dataclasses import dataclass
 from typing import Sequence
 
 # ---- SQL 注入探测载荷（检测器与攻击函数共用，不许各写一份） ----
+# v1.1.10：引号形态改为 OR 语境（`' OR '1'='1' -- `），覆盖原 AND 形态在
+# 部分拼接模板里不产生差分的场景；另补"前导单引号 + 数值"形态，与纯数值
+# `0 OR ...` 一起覆盖字符串/数值两类上下文。
 SQLI_ERROR_PAYLOAD = "'"
-SQLI_TRUE_PAYLOAD = "' AND '1'='1' -- "
-SQLI_FALSE_PAYLOAD = "' AND '1'='2' -- "
+SQLI_TRUE_PAYLOAD = "' OR '1'='1' -- "
+SQLI_FALSE_PAYLOAD = "' OR '1'='2' -- "
+SQLI_QUOTED_NUM_TRUE_PAYLOAD = "' OR 1=1 -- "
+SQLI_QUOTED_NUM_FALSE_PAYLOAD = "' OR 1=2 -- "
 
 # 数值上下文（WHERE id = {input}）拼入带引号载荷直接语法错误；字符串上下文
 # 拼入无引号形态也可能报错。数值形态自带左操作数 `0 OR ...`：拼在空值后是
@@ -45,17 +50,35 @@ SQLI_NUM_TRUE_PAYLOAD = "0 OR 1=1 -- "
 SQLI_NUM_FALSE_PAYLOAD = "0 OR 1=2 -- "
 
 
-def sqli_boolean_pairs(value: str) -> tuple[tuple[str, str], tuple[str, str]]:
+def sqli_boolean_pairs(value: str) -> tuple[tuple[str, str], ...]:
     """布尔探测载荷对（恒真, 恒假），与取值类型匹配的形态排在前面。
 
-    取值是纯数字时先试数值形态，其余（含清单导入的空串）先试引号形态；
-    第一种形态不命中时再试第二种。检测器与攻击函数共用这一份排序。
+    - 纯数字取值：先纯数值形态，再两种引号形态；
+    - 空值（清单导入的空参）：引号形态优先，纯数值形态兜底数值上下文；
+    - 非空且非数字：只试两种引号形态——纯数值 `0 OR ...` 拼在普通字符串后
+      既破坏字符串字面量也构不成合法数值表达式，试了只是白耗预算。
+    检测器与攻击函数共用这一份排序。
     """
     numeric = (SQLI_NUM_TRUE_PAYLOAD, SQLI_NUM_FALSE_PAYLOAD)
     quoted = (SQLI_TRUE_PAYLOAD, SQLI_FALSE_PAYLOAD)
-    if str(value or "").strip().isdigit():
-        return (numeric, quoted)
-    return (quoted, numeric)
+    quoted_num = (SQLI_QUOTED_NUM_TRUE_PAYLOAD, SQLI_QUOTED_NUM_FALSE_PAYLOAD)
+    text = str(value or "").strip()
+    if text.isdigit():
+        return (numeric, quoted, quoted_num)
+    if not text:
+        return (quoted, quoted_num, numeric)
+    return (quoted, quoted_num)
+
+
+def sql_control_payload(payload: str) -> str:
+    """与探测载荷等长的惰性对照（v1.1.10 起检测器与探针共用）。
+
+    回显型站点会把载荷原样打印出来，响应长度天然变长；把它当成
+    "联合查询注入了结果集"就是 D5 的误报。等长对照与载荷只差内容、
+    不差长度，两者响应的差异才可能来自 SQL 语义。
+    """
+    prefix = "wvctl"
+    return prefix + "z" * max(len(payload) - len(prefix), 1)
 
 # 只收"报错才会出现"的短语。产品名（mysql / sqlite / postgresql）不算证据——
 # 正常文档、页脚、教程里到处都有，把它们当特征就是在制造误报。
@@ -255,6 +278,12 @@ LFI_FLAG_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_])(?:flag|ctf|htb|thm|picoctf)\{[^{}\s]{4,128}\}",
     re.IGNORECASE,
 )
+# v1.1.10：受限正文形态（如 `key=[value]`）。这类键值对在正常页面的脚本里
+# 也可能出现（`arr=[...]`），所以只作为"提示但需基线复核"的候选特征：
+# 命中后必须确认同一串不在未注入基线响应里，否则不算证据。
+LFI_RESTRICTED_PAIR_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]{0,31}=\[[^\[\]\r\n<>]{1,200}\]"
+)
 
 
 @dataclass(frozen=True)
@@ -281,14 +310,15 @@ def lfi_content_verdict(
     baseline_body: str | None = None,
     extra_indicators: Sequence[str] = (),
 ) -> LfiVerdict:
-    """LFI 命中判定：清单声明标记 → 系统/配置文件特征 → 标记类返回兜底。
+    """LFI 命中判定：清单声明标记 → 系统/配置文件特征 → 标记类/受限正文兜底。
 
     - 比较域先经 `residual_text`（HTML 反转义 + 空白折叠 + 剔除回显载荷），
       大小写不敏感；`declared_markers` 与通用表是叠加关系：声明过的标记在
       `declared_markers` 为空时等价于不存在，回落到通用表；
-    - 标记类返回（`flag{...}` 等）命中后，若 `baseline_body` 为 None 则返回
-      `needs_baseline=True`，由调用方补一次未注入请求后再判定；基线里已经
-      存在的同类标记不算证据，避免正常页面文案造成误报。
+    - 标记类返回（`flag{...}` 等）与受限正文形态（`key=[value]` 等）命中后，
+      若 `baseline_body` 为 None 则返回 `needs_baseline=True`，由调用方补一次
+      未注入请求后再判定；基线里已经存在同一串不算证据，避免正常页面文案
+      或脚本内容造成误报。
     """
     residue = residual_text(body, (payload,) if payload else ())
     lowered = residue.lower()
@@ -301,25 +331,37 @@ def lfi_content_verdict(
         if marker and marker.lower() in lowered:
             return LfiVerdict(
                 True, f"命中系统/配置文件特征「{marker}」", marker, "indicator")
-    token_match = LFI_FLAG_PATTERN.search(residue)
-    if token_match:
-        token = token_match.group(0)
+
+    candidates: list[tuple[str, str, str]] = [
+        (m.group(0), "标记类返回", "generic")
+        for m in LFI_FLAG_PATTERN.finditer(residue)
+    ]
+    candidates += [
+        (m.group(0), "受限正文形态", "restricted")
+        for m in LFI_RESTRICTED_PAIR_PATTERN.finditer(residue)
+    ]
+    if candidates:
+        token, label, kind = candidates[0]
         if baseline_body is None:
             return LfiVerdict(
                 False,
-                f"响应含标记类返回「{token}」，需与未注入基线比对后才能作为证据",
-                token, "generic", needs_baseline=True,
+                f"响应含{label}「{token}」，需与未注入基线比对后才能作为证据",
+                token, kind, needs_baseline=True,
             )
         base_residue = residual_text(
             baseline_body, (payload,) if payload else ())
-        if token.lower() in base_residue.lower():
+        base_lowered = base_residue.lower()
+        for token, label, kind in candidates:
+            if token.lower() in base_lowered:
+                continue
             return LfiVerdict(
-                False, f"标记「{token}」在未注入基线中已存在，不构成证据")
+                True,
+                f"命中{label}「{token}」（未注入基线中不存在）",
+                token, kind,
+            )
+        token, label, _kind = candidates[0]
         return LfiVerdict(
-            True,
-            f"命中标记类返回「{token}」（未注入基线中不存在）",
-            token, "generic",
-        )
+            False, f"{label}「{token}」在未注入基线中已存在，不构成证据")
     return LfiVerdict(False, "未命中系统文件或受限内容标记")
 
 

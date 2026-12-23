@@ -1,5 +1,61 @@
 # 变更清单
 
+## v1.1.10（2026-12-23）：OR 语境 SQLi 载荷 / IDOR 不假设编号从 1 开始 / LFI 受限正文与标注提示
+
+> 基准：v1.1.9。针对三项反馈做离线修正：SQLi 布尔载荷改 OR 语境并在无差异时补做 UNION
+> 回显复核；IDOR 在 1、2 不可用时扩大编号来源并传入探针；LFI 纳入 `key=[value]` 受限正文
+> 形态与空标注显式提示。练习靶场可运行件仍不在手边，**未对 127.0.0.1:19001 实机复跑**。
+> 实测：`python -m pytest -q` → **479 passed, 1 skipped, 0 failed**（v1.1.9 为 465 passed）；
+> `lab-eval --with-crypto`：TP=5 / FP=0 / FN=0 / TN=10、`expected_match=true`、
+> `evidence_records=33`、33/33 加密且验签通过；`sim-demo` 正常结束（`auto_executed=2`）。
+
+### 一、SQLi 三形态载荷 + 候选记录命中载荷 + UNION 回显复核
+
+- `contracts/verdict.py`：引号形态改为 OR 语境 `' OR '1'='1' -- ` / `' OR '1'='2' -- `；
+  新增前导单引号+数值形态 `' OR 1=1 -- ` / `' OR 1=2 -- `；保留纯数值 `0 OR 1=1 -- ` /
+  `0 OR 1=2 -- `。`sqli_boolean_pairs(value)`：数字取值先试纯数值，空值先试引号形态再回落
+  数值，普通非数字取值只试两种引号形态（纯数值 `0 OR ...` 拼在普通字符串后既破坏字面量
+  也构不成合法数值表达式，试了只耗预算）。
+- 新增 `sql_control_payload()` 作为等长对照的单点实现，检测器与探针共用；检测器
+  `_boolean_signal_detail` / `_supplementary_detail` 记录本参数实际命中的载荷。
+- `FindingCandidate.matched_payload`（迁移 v9 `candidates.matched_payload`）：检测阶段命中的
+  载荷随候选落库，攻击阶段从库取回候选后仍可精确重放。
+- `sqli_boolean_probe`：三种布尔形态都无差异时，优先重放候选记录的 UNION 载荷（旧候选或
+  未记录时兜底标准 UNION 载荷）并与等长对照各发两次做回显复核；`side_effects` 同步为
+  最多 16 次只读 GET。注意：`matched_payload` 不做 `strip()`，尾部空格属于 `-- ` 注释符。
+
+### 二、IDOR 不假设对象编号从 1 开始（`object_ids` + 清单编号线索）
+
+- `detector/idor.py`：
+  - 1 为 200、2 非 200 时，继续探测 3..5 与清单编号线索，找到第二个 200 对象与 1 互比；
+  - 1、2 均非 200 时不立即放弃，改探 3..5 与清单线索，取实际返回 200 的编号做互比
+    （只找到一个 200 时再试相邻编号；仍不足两个 200 则不产候选）；
+  - 检测阶段确认的对象编号写入 `FindingCandidate.object_ids`（迁移 v9 `candidates.object_ids`）。
+  - 原有 1/2 互比逻辑与"至少一方 200"的降级口径保留；非空参数基线非 200 仍直接放弃。
+- `catalog/importer.py` 新增 `extract_id_hints()`：从 `input_description` / `request_template`
+  提取单个编号或编号段（`1001-1003` / `1001~1003` / `1001至1003`），限量 5 个，排除 `v1`、
+  `api2` 这类版本号；`CatalogService.endpoints_for()` → `DiscoveredEndpoint.id_hints` →
+  `DetectorEngine` 写入 `HttpSpec.id_hints` 元数据（不发送给目标）。
+- `IDORReadProbe` 空参优先按 `object_ids[0]` 对 `object_ids[1]` 复验；`IDORAccessProbe`
+  空参优先访问 `object_ids[0]`；没有记录时才回落到 1→2 / 1。
+
+### 三、LFI 受限正文形态 + 空标注显式提示
+
+- `contracts/verdict.py` 新增 `LFI_RESTRICTED_PAIR_PATTERN`（`key=[value]` 这类键值对）：
+  与 `flag{...}` 一样属于"提示但需基线复核"的候选特征，命中后必须确认同一串不在未注入
+  基线响应中才算证据（基线已存在则不算）；检测器与两个 LFI 探针经同一个
+  `lfi_content_verdict` 自动获得该口径。
+- `catalog/service.py`：`lfi_markers` 为空时在导入结果 `warnings` 追加显式提示——受限正文
+  类样本无法只靠通用特征可靠确认，需第三方随公开包下发标注文件并通过 `--lfi-markers`
+  （或 API `lfi_markers`）导入；CLI 打印与 API 响应直接带出。
+
+### 四、测试覆盖
+
+新增/调整 `tests/test_v119_practice_fixes.py`（v1.1.10 部分）与 `tests/test_lab_semantic.py`：
+三形态载荷排序与请求序列、检测器记录 UNION 载荷后探针精确重放、旧候选兜底 UNION、
+IDOR 3..5 发现/清单编号线索/1 可用但 2 缺失、探针使用 `object_ids`、`extract_id_hints`、
+`key=[value]` 判定与基线排除、检测器/探针命中、空标注导入提示、候选新字段持久化与 v8→v9 迁移。
+
 ## v1.1.9（2026-12-23）：清单样本验证补齐（SQLi 双形态 / IDOR 空参 / LFI 标记口径）
 
 > 基准：v1.1.8。起因是第三方练习靶场样本参数值全为空串，现有 SQLi 布尔载荷只覆盖

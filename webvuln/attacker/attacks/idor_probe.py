@@ -51,11 +51,26 @@ class IDORReadProbe(AttackFunction):
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
-        # 空参先补默认对象值 "1"（检测器同一口径）：原对象 = 归一化后的取值，
-        # 相邻对象 = 下一个取值。否则会变成"空串 vs 1"，与检测器的 1 vs 2 分叉。
+        # 空参先补默认对象值（检测器同一口径）。v1.1.10：若检测阶段已观察到
+        # 实际返回 200 的对象编号（object_ids），直接按该编号与相邻编号复验，
+        # 不再假设对象从 1 开始；没有观察记录时才回落到 1 → 2。
         params = fill_empty_object_params(base.params)
-        current = params.get(candidate.parameter, "")
-        neighbour = object_alternative(current)
+        raw_value = base.params.get(candidate.parameter, "")
+        if not (raw_value or "").strip():
+            observed = [str(x).strip() for x in (candidate.object_ids or [])
+                        if str(x).strip()]
+            if len(observed) >= 2:
+                current, neighbour = observed[0], observed[1]
+            elif observed:
+                current = observed[0]
+                neighbour = object_alternative(current)
+            else:
+                current = params.get(candidate.parameter, "1")
+                neighbour = object_alternative(current)
+        else:
+            current = params.get(candidate.parameter, raw_value)
+            neighbour = object_alternative(current)
+        params = {**params, candidate.parameter: current}
         if neighbour is None:
             return AttackResult(
                 decision_id=decision_id, request=base, response_status=0,
@@ -169,9 +184,17 @@ class IDORAccessProbe(AttackFunction):
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
-        # 空参补默认对象值 "1"：两个身份都访问同一个具体对象，而不是空串。
-        spec = base.model_copy(update={
-            "params": fill_empty_object_params(base.params)})
+        # 空参补默认对象值：两个身份都访问同一个具体对象，而不是空串。
+        # v1.1.10：优先用检测阶段观察到的 200 对象编号（object_ids[0]），
+        # 没有记录时才回落到默认值 1。
+        params = fill_empty_object_params(base.params)
+        raw_value = base.params.get(candidate.parameter, "")
+        if not (raw_value or "").strip():
+            observed = [str(x).strip() for x in (candidate.object_ids or [])
+                        if str(x).strip()]
+            if observed:
+                params = {**params, candidate.parameter: observed[0]}
+        spec = base.model_copy(update={"params": params})
         resp_a = gateway.send_attack(spec)
         configured = getattr(gateway, "identity_configured", None)
         send_b = getattr(gateway, "send_attack_as_b", None)

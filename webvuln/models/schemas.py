@@ -222,6 +222,9 @@ class HttpSpec(BaseModel):
     # 判定元数据，传输层不发送；由检测引擎与 `_attack_base` 从目标透传，
     # 使中危审批后的 LFI 探针与检测器用同一份标记。
     lfi_markers: tuple[str, ...] = ()
+    # v1.1.10：清单说明/请求模板里解析出的对象编号提示（进程内元数据，不发送）。
+    # IDOR 在 1、2 均非 200 时用它扩大候选对象来源，不再假设对象从 1 开始。
+    id_hints: tuple[str, ...] = ()
 
 
 class ResponseSnapshot(BaseModel):
@@ -283,6 +286,12 @@ class FindingCandidate(BaseModel):
     # v1.1.3：证据强度。默认 CONFIRMED 保持既有检测器语义；反序列化检测只能
     # 确认"端点反序列化了攻击者字节"，故标 CONDITIONAL 并按 high 计严重度。
     evidence_strength: EvidenceStrength = EvidenceStrength.CONFIRMED
+    # v1.1.10：检测阶段实际命中的载荷（SQLi 等），攻击函数可据此精确重放
+    # （如布尔无差异时重放已命中的 UNION 载荷做回显复核）。默认空串兼容旧数据。
+    matched_payload: str = ""
+    # v1.1.10：IDOR 检测阶段实际观察到 200 的对象编号（按确认顺序，首个为
+    # 原对象、次个为对照对象）。探针据此选取对象，不再假设对象从 1 开始。
+    object_ids: list[str] = Field(default_factory=list)
 
 
 class AttackFunctionMeta(BaseModel):
