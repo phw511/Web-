@@ -11,6 +11,7 @@
   python -m webvuln.cli lab-eval --out ./lab_out --with-crypto   # 一键：靶场→扫描→真值指标
   python -m webvuln.cli sim-demo --out ./sim_out                 # 离线模拟，不触网
   python -m webvuln.cli report --scan scan-xxx --format md
+  python -m webvuln.cli handoff [--seal]                       # 跨轮交接清单/证据
   python -m webvuln.cli verify-evidence
   python -m webvuln.cli evidence export --scan scan-xxx --out ./bundle      # v1.1.11 证据包
   python -m webvuln.verify_bundle ./bundle                                 # 离线独立校验（不读库/不持私钥）
@@ -101,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--format", default="md", choices=["json", "md", "html"])
 
     sub.add_parser("verify-evidence")
+
+    handoff = sub.add_parser(
+        "handoff", help="跨轮交接：输出未决工作快照（--seal 写入链内 handoff 证据）")
+    handoff.add_argument("--seal", action="store_true",
+                         help="幂等写入/更新链内 handoff 证据；不代行审批")
 
     # v1.1.11（CR-2026-002 CR-02）：单次扫描的自包含证据包导出
     evidence = sub.add_parser("evidence", help="证据包操作（v1.1.11）")
@@ -231,6 +237,12 @@ def _cmd_verify_evidence(args, container: Container) -> None:
     print(json.dumps(container.evidence.manifest(), ensure_ascii=False, indent=2))
 
 
+def _cmd_handoff(args, container: Container) -> None:
+    """下一轮 Agent 的续跑入口：只读快照或幂等写入交接证据。"""
+    result = container.handoff.seal() if args.seal else container.handoff.snapshot()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def _cmd_evidence(args, container: Container) -> None:
     """v1.1.11（CR-02）：evidence export —— 单次扫描的自包含证据包。"""
     if args.evidence_cmd != "export":
@@ -319,6 +331,7 @@ _HANDLERS = {
     "replay": _cmd_replay,
     "report": _cmd_report,
     "verify-evidence": _cmd_verify_evidence,
+    "handoff": _cmd_handoff,
     "evidence": _cmd_evidence,
     "truth-load": _cmd_truth_load,
     "truth-eval": _cmd_truth_eval,

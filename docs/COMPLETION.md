@@ -190,3 +190,45 @@ $ python -m webvuln.cli lab-eval --out <new-dir> --with-crypto
 expected_match=true  TP=5 FP=0 FN=0 TN=10  evidence_records=33  encrypted=33
 signatures_valid=true  evidence_verified=true
 ```
+
+## 9. v1.1.12：审批人离线堆积的链内交接 + 扫描视图持久化（2026-12-23，Windows 11 + Python 3.13.14）
+
+> 设计依据见 `design/adr/ADR-0016-offline-approver-handoff-and-scan-view.md`。
+> 本轮只做"交接不代批"：审批人离线时堆积项固化为链内证据，下一轮 AI Agent 依据
+> 上轮证据链续跑，绝不代替 `approver`/`signer` 批准或否决。
+
+### 9.1 改动摘要
+
+| 缺口 | 处理 |
+|---|---|
+| 堆积无法跨轮续跑 | 新增 `HandoffService`，把待审批目标/批次与中高危决策写成链内 `kind=handoff` 记录（保留 `scan_id=handoff-backlog`），带 `required_role`、`evidence_anchor`、`chain_head_hash`、`handoff_digest` 与 `resume_policy`；按 digest 幂等，不重复追加 |
+| 续跑入口 | `GET /api/approvals/backlog`（只读清单）、`POST /api/approvals/handoff`（幂等固化）、`python -m webvuln.cli handoff [--seal]` |
+| 交错记录导致 `verify_scan()` 误判 | `FileEvidenceStore.verify_scan()` 改为以全局链顺序为唯一真身，逐条核对位置与 `prev_hash`，允许 `handoff-backlog` 夹在单扫描记录之间 |
+| 前端静态快照 | `/scans/:scanId` 持久化扫描视图，筛选/排序落 URL query；新增「最近扫描」列表、库内状态和证据链校验提示、5 秒轮询与窗口聚焦刷新；新增「本轮待审批堆积与交接清单」卡片与写入交接证据按钮（审批页/证据页同步展示） |
+
+### 9.2 实测输出（命令与结果）
+
+```text
+$ python -m pytest -q
+501 passed, 1 skipped, 1 warning in 122.34s (0:02:02)
+# 基线 v1.1.11 为 493 passed, 1 skipped；新增 8 条交接/续跑/防代批/防篡改/交错子链用例
+
+$ python -m pytest tests/test_handoff_and_resume.py -q
+8 passed, 1 warning in 4.77s
+
+$ python -m webvuln.cli sim-demo --out <tmp>
+# 离线闭环演示 exit=0，产出 report.html / report.txt / report.md / report.json
+
+$ cd frontend && npm ci --no-audit --no-fund && npm run build
+vite v5.4.21 building for production...
+✓ 43 modules transformed.
+✓ built in 2.10s
+```
+
+### 9.3 明确边界（未做）
+
+- 未在审批人离线时自动批准或否决任何目标/批次/攻击决策（由 `global.md` §2 与 ADR-0016 锁定）；
+- 未改动目标注册/分级放行的角色判定与预算语义；
+- 未引入前端新依赖或第三方运行期依赖；
+- `handoff` 记录载荷与既有证据链一致受加密保护，语义复核仍需回到平台以主密钥解密。
+

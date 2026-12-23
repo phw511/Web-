@@ -44,6 +44,7 @@ from webvuln.contracts.detector import DetectorEngineContract
 from webvuln.contracts.discovery import CatalogEndpointSource, DiscoveryContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.contracts.signing import ConclusionSigner, build_conclusion_payload
+from webvuln.application.handoff_service import HandoffService
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
 from webvuln.models.schemas import (
     AttackDecision, CandidateState, Conclusion, EvidenceLevel, FindingCandidate,
@@ -73,6 +74,7 @@ class ScanService:
         discovery: Optional[DiscoveryContract] = None,
         vuln_scope: Optional[list[str]] = None,
         catalog: Optional[CatalogEndpointSource] = None,
+        handoff: Optional[HandoffService] = None,
     ):
         self.scans = scans
         self.conclusions = conclusions
@@ -91,6 +93,8 @@ class ScanService:
         self.vuln_scope = list(vuln_scope or [])
         # 签署器独立注入：签名能力不该藏在证据存储里（存储只负责存）
         self.signer = signer or getattr(evidence, "signer", None)
+        # 跨轮交接：审批人离线而残留未决工作时，把堆积固化为链内 handoff 证据
+        self.handoff = handoff
 
     # ------------------------------------------------------------------ 扫描主流程
     def run_scan(self, target_id: str, username: str,
@@ -299,12 +303,19 @@ class ScanService:
         if incomplete_error is not None:
             # 该样本因模型侧失败未走完：对外记 INCOMPLETE（评测层按未完成计）
             self.scans.set_status(scan_id, STATUS_INCOMPLETE)
+            if pending > 0 and self.handoff is not None:
+                # 审批人离线时把堆积固化为证据链交接记录，供下一轮 Agent 续跑。
+                # 必须在扫描状态落定之后，否则快照里的 scan_status 与最终状态不一致
+                # 会导致下一次 seal() 误判堆积变化而重复追加。
+                self.handoff.seal()
             return self._result(scan_id, candidates_count, executed, pending,
                                 suspended, "", STATUS_INCOMPLETE,
                                 detector_faults=len(detector_faults),
                                 incomplete=incomplete, agent_reject=agent_reject)
 
         self.scans.set_status(scan_id, STATUS_FINISHED)
+        if pending > 0 and self.handoff is not None:
+            self.handoff.seal()
         return self._result(scan_id, candidates_count, executed, pending,
                             suspended, "", STATUS_FINISHED,
                             detector_faults=len(detector_faults),
@@ -370,6 +381,9 @@ class ScanService:
                     if d["scan_id"] == scan_id]
             if more:
                 self.budget.pause_scan(scan_id)
+        if self.handoff is not None:
+            # 审批后堆积集合变化（含清空）同样留痕，下一轮可据此判断续跑边界
+            self.handoff.seal()
         return conclusion
 
     # -------------------------------------------------------------------- 结论签署

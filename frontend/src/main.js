@@ -19,6 +19,8 @@ const routes = [
   { path: '/register', component: Register },
   { path: '/targets', component: Targets },
   { path: '/scans', component: Scans },
+  // 扫描视图落到 URL：刷新/分享后可直接恢复该次扫描的结论与筛选视图
+  { path: '/scans/:scanId', component: Scans },
   { path: '/approvals', component: Approvals },
   { path: '/evidence', component: Evidence },
   { path: '/settings', component: ApiKey },

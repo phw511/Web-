@@ -287,12 +287,30 @@ class FileEvidenceStore(EvidenceStore):
             return False, f"链文件损坏或不可读：{type(exc).__name__}"
 
     def verify_scan(self, scan_id: str) -> bool:
-        """校验单次扫描子链：链内连续 + 首条前驱在全局索引中可达。
+        """校验单次扫描子链：首条前驱全局可达 + 各条按全局链顺序单调递增。
 
         只做 O(n) 遍历（v0.2.0 之前是 O(n²) 的全表比对，大链下会超时）。
+
+        全局 `chain.jsonl` 是唯一真身，不同 scan_id 的记录（以及跨轮交接的
+        `handoff-backlog` 记录）本就会交错追加，因此不能要求"按 scan_id 过滤
+        后相邻两行的 prev_hash 直接相等"——审批人离线时先写入 handoff 记录、
+        审批人上线后继续往同一扫描追加记录，必然出现交错。这里改为逐条核对
+        它在全局链中的位置与 prev_hash，既允许交错，又能发现索引篡改或链改动。
         """
         if self._current_fingerprint() != self._fingerprint and not self.verify():
             return False
+        chain_hashes: list[str] = []
+        prev_of: dict[str, str] = {}
+        if self.chain_path.exists():
+            with self._lock, open(self.chain_path, encoding="utf-8") as handle:
+                for line in handle:
+                    if not line.strip():
+                        continue
+                    rec = json.loads(line)
+                    h = rec.get("hash", "")
+                    chain_hashes.append(h)
+                    prev_of[h] = rec.get("prev_hash", "")
+        position = {h: i for i, h in enumerate(chain_hashes)}
         rows = self.db.query(
             "SELECT id,hash,prev_hash FROM evidence_index WHERE scan_id=?"
             " ORDER BY COALESCE(scan_seq,9223372036854775807),created_at,id",
@@ -300,15 +318,16 @@ class FileEvidenceStore(EvidenceStore):
         )
         if not rows:
             return False
-        if rows[0]["prev_hash"] != GENESIS and not self.db.one(
-            "SELECT 1 AS x FROM evidence_index WHERE hash=?", (rows[0]["prev_hash"],)
-        ):
+        first_prev = rows[0]["prev_hash"]
+        if first_prev != GENESIS and first_prev not in position:
             return False
-        prev = rows[0]["hash"]
-        for row in rows[1:]:
-            if row["prev_hash"] != prev:
+        last_pos = -1
+        for row in rows:
+            h = row["hash"]
+            pos = position.get(h)
+            if pos is None or pos <= last_pos or prev_of.get(h) != row["prev_hash"]:
                 return False
-            prev = row["hash"]
+            last_pos = pos
         return True
 
     # ---- manifest：评价方的审查入口（计划书第 10 章） ----

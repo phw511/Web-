@@ -47,13 +47,25 @@
         <p class="hint">只显示最近 12 条；完整清单见 `verify-evidence` 命令输出。</p>
       </template>
     </div>
+
+    <div class="card">
+      <h3>跨轮交接记录（kind=handoff）</h3>
+      <p v-if="handoffs.length" class="hint">
+        共 {{ handoffs.length }} 条；最近交接证据 {{ short(handoffs[handoffs.length - 1].hash) }}，
+        链内锚点可对照 <code>GET /api/approvals/backlog</code> 的 chain_head_hash / handoff_digest。
+      </p>
+      <p v-else class="hint">暂无交接记录；审批人离线出现堆积时，可在「扫描」或「审批」页写入交接证据。</p>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { req } from '../api'
 const scanId = ref(''), chain = ref(null), manifest = ref(null), err = ref('')
+const handoffs = computed(() =>
+  (manifest.value?.records || []).filter((r) => r.kind === 'handoff'))
+function short(v) { return v ? String(v).slice(0, 16) + '…' : '-' }
 async function load() {
   err.value = ''
   try { chain.value = await req(`/evidence/${scanId.value}/chain`) }

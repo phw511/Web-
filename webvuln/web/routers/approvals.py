@@ -26,6 +26,27 @@ def pending(user: dict = Depends(get_current_user),
     return c.scans.pending_decisions()
 
 
+@router.get("/backlog")
+def backlog(user: dict = Depends(get_current_user),
+            c: Container = Depends(get_container)):
+    """跨轮续跑清单：目标/批次 + 中高危决策的未决快照与证据锚点（只读）。
+
+    提交人、审批人、签署人都能读，便于审批人离线时提交人掌握堆积状态；
+    本接口不代行任何审批动作。
+    """
+    return c.handoff.snapshot()
+
+
+@router.post("/handoff")
+def seal_handoff(user: dict = Depends(get_current_user),
+                 c: Container = Depends(get_container)):
+    """把当前堆积固化为链内 kind=handoff 证据（幂等：内容未变不重复追加）。
+
+    只写证据，不改审批状态、不发攻击请求；下一轮 AI Agent 可据此续跑。
+    """
+    return c.handoff.seal()
+
+
 @router.post("")
 def decide(body: DecisionIn,
            user: dict = Depends(get_current_user),

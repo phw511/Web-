@@ -21,6 +21,7 @@ from webvuln.agent.openai_llm import OpenAICompatibleLLM
 from webvuln.agent.rule_agent import RuleAgent
 from webvuln.agent.runtime_agent import RuntimeConfigAgent
 from webvuln.application.evaluation_service import EvaluationService
+from webvuln.application.handoff_service import HandoffService
 from webvuln.application.scan_service import ScanService
 from webvuln.attacker.attacks import *  # noqa: F401,F403  导入即注册白名单攻击函数
 from webvuln.attacker.executor import AttackExecutor
@@ -181,10 +182,11 @@ def build_components(
     discoverer = (NullDiscoverer() if settings.discovery_max_pages <= 0
                   else ScopeCrawler(settings, gateway))
 
+    handoff = HandoffService(scans, authorizer, evidence)
     scan_service = ScanService(
         scans, conclusions, authorizer, engine, agent, executor, evidence,
         registry, budget, signer, discoverer, vuln_scope=vuln_scope,
-        catalog=catalog,
+        catalog=catalog, handoff=handoff,
     )
     evaluations = EvaluationService(
         scans, conclusions, truth, evaluation_runs, vuln_scope=vuln_scope,
@@ -198,7 +200,7 @@ def build_components(
         authorizer=authorizer, registry=registry, engine=engine, agent=agent,
         executor=executor, pipeline=scan_service, evaluations=evaluations,
         reporter=reporter, scans=scans, conclusions=conclusions, truth=truth,
-        evaluation_runs=evaluation_runs, catalog=catalog,
+        evaluation_runs=evaluation_runs, catalog=catalog, handoff=handoff,
         users=UserService(db),
         tokens=TokenService(settings.jwt_secret, settings.jwt_ttl_seconds),
         login_guard=LoginAttemptService(

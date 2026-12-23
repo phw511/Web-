@@ -23,24 +23,51 @@
       <p v-if="err" style="color:#dc2626">{{ err }}</p>
     </div>
 
+    <!-- 刷新后仍有入口恢复任意一次扫描的视图：scanId 落在 URL /scans/:scanId -->
+    <div class="card">
+      <div class="head">
+        <h3>最近扫描</h3>
+        <button class="small ghost" @click="loadScans">刷新列表</button>
+      </div>
+      <p v-if="!scans.length" class="hint">暂无扫描记录。</p>
+      <table v-else>
+        <tr><th>扫描 ID</th><th>状态</th><th>提交人</th><th>开始</th><th>结束</th><th>操作</th></tr>
+        <tr v-for="s in scans" :key="s.id" :class="{ active: s.id === scanId }">
+          <td class="mono">{{ s.id }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.started_by }}</td>
+          <td class="mono">{{ fmt(s.started_at) }}</td>
+          <td class="mono">{{ fmt(s.finished_at) }}</td>
+          <td><button class="small" @click="openScan(s.id)">查看视图</button></td>
+        </tr>
+      </table>
+    </div>
+
     <div class="card" v-if="scanId">
       <div class="head">
-        <h3>结论（状态机）</h3>
+        <h3>结论（状态机） · <span class="mono">{{ scanId }}</span></h3>
         <div class="tools">
-          <select v-model="stateFilter">
-            <option value="">全部结论</option>
-            <option v-for="(label, key) in STATE_LABEL" :key="key" :value="key">{{ label }}</option>
-          </select>
-          <select v-model="sevFilter">
-            <option value="">全部严重度</option>
-            <option v-for="(label, key) in SEV_LABEL" :key="key" :value="key">{{ label }}</option>
-          </select>
-          <select v-model="typeFilter">
-            <option value="">全部类型</option>
-            <option v-for="t in allTypes" :key="t" :value="t">{{ t }}</option>
-          </select>
-          <input v-model="keyword" placeholder="按参数/候选过滤" />
+          <span class="hint">库内状态：{{ currentScanStatus || '未知' }}</span>
+          <span v-if="chain" class="hint">
+            证据链：{{ chain.verified ? '✅ 校验通过' : '❌ 失败' }}（{{ chain.record_count }} 条）
+          </span>
+          <button class="small ghost" @click="refresh()">刷新结论</button>
         </div>
+      </div>
+      <div class="tools" style="margin-bottom:10px">
+        <select v-model="stateFilter">
+          <option value="">全部结论</option>
+          <option v-for="(label, key) in STATE_LABEL" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select v-model="sevFilter">
+          <option value="">全部严重度</option>
+          <option v-for="(label, key) in SEV_LABEL" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select v-model="typeFilter">
+          <option value="">全部类型</option>
+          <option v-for="t in allTypes" :key="t" :value="t">{{ t }}</option>
+        </select>
+        <input v-model="keyword" placeholder="按参数/候选过滤" />
       </div>
 
       <table>
@@ -74,21 +101,72 @@
         <a href="#" @click.prevent="dl('html')">HTML</a>
       </div>
     </div>
+
+    <!-- 审批人离线时的堆积与跨轮交接入口（提交人也可查看与固化证据） -->
+    <div class="card">
+      <div class="head">
+        <h3>本轮待审批堆积与交接清单</h3>
+        <div class="tools">
+          <button class="small ghost" @click="loadBacklog()">刷新清单</button>
+          <button class="small" @click="sealHandoff">写入/更新交接证据</button>
+        </div>
+      </div>
+      <p v-if="backlog" class="metrics">
+        待办 {{ backlog.pending_count }} 项（目标/批次 {{ backlog.pending_targets.length }} ·
+        攻击决策 {{ backlog.pending_decisions.length }}） ·
+        证据链 {{ backlog.evidence_verified ? '✅ 校验通过' : '❌ 校验失败' }}
+        <br />
+        链头 <span class="mono">{{ short(backlog.chain_head_hash) }}</span> ·
+        交接摘要 <span class="mono">{{ short(backlog.handoff_digest) }}</span>
+      </p>
+      <p class="hint">
+        审批人离线时堆积项保留在数据库与证据链中；写入 <code>handoff</code> 证据后，
+        下一轮 AI Agent 可依据上轮证据链与续跑清单继续未完成工作，禁止代行审批。
+      </p>
+      <p v-if="handoffMsg" class="msg" :class="handoffMsg.ok ? 'ok' : 'err'">{{ handoffMsg.text }}</p>
+      <table v-if="backlog && backlog.pending_targets.length">
+        <tr><th>待审批目标/批次</th><th>提交人</th><th>所需角色</th><th>授权依据</th></tr>
+        <tr v-for="t in backlog.pending_targets" :key="t.target_id">
+          <td class="mono">{{ t.url }}<span v-if="t.catalog_batch_id">（{{ t.catalog_batch_id }}）</span></td>
+          <td>{{ t.submitted_by }}</td><td>{{ t.required_role }}</td>
+          <td>{{ (t.justification || '').slice(0, 60) }}</td>
+        </tr>
+      </table>
+      <table v-if="backlog && backlog.pending_decisions.length">
+        <tr><th>待审批决策</th><th>扫描</th><th>风险</th><th>所需角色</th><th>证据锚点</th></tr>
+        <tr v-for="d in backlog.pending_decisions" :key="d.decision_id">
+          <td class="mono">{{ d.decision_id }}（{{ d.vuln_type }} / {{ d.function_name }}）</td>
+          <td class="mono">{{ d.scan_id }}</td>
+          <td>{{ d.risk_level }}</td><td>{{ d.required_role }}</td>
+          <td class="mono">{{ short(d.evidence_anchor) }}</td>
+        </tr>
+      </table>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { req, post } from '../api'
 
-const targets = ref([]), targetId = ref(''), result = ref(''), scanId = ref('')
-const conclusions = ref([]), metrics = ref(null), err = ref('')
-const stateFilter = ref(''), sevFilter = ref(''), typeFilter = ref('')
-const keyword = ref(''), sortKey = ref('severity'), sortAsc = ref(true)
+const route = useRoute()
+const router = useRouter()
+
+const targets = ref([]), scans = ref([]), targetId = ref(''), result = ref('')
+const scanId = ref(String(route.params.scanId || ''))
+const conclusions = ref([]), metrics = ref(null), chain = ref(null), err = ref('')
+const backlog = ref(null), handoffMsg = ref(null)
+const stateFilter = ref(String(route.query.state || ''))
+const sevFilter = ref(String(route.query.sev || ''))
+const typeFilter = ref(String(route.query.type || ''))
+const keyword = ref(String(route.query.kw || ''))
+const sortKey = ref(String(route.query.sort || 'severity'))
+const sortAsc = ref(route.query.asc !== '0')
 
 const STATE_LABEL = {
   CONFIRMED: '已确认', SUSPECTED: '疑似', INCONCLUSIVE: '证据不足',
-  PENDING: '待定', REJECTED: '已排除',
+  PENDING: '待定', REJECTED: '已排除', INCOMPLETE: '未完成',
 }
 const SEV_LABEL = { critical: '严重', high: '高', medium: '中', low: '低' }
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 }
@@ -105,12 +183,43 @@ const columns = [
 
 const role = computed(() => localStorage.getItem('role'))
 const canSign = computed(() => ['signer', 'admin'].includes(role.value))
+const currentScanStatus = computed(() =>
+  (scans.value.find(s => s.id === scanId.value) || {}).status || '')
 
 const allTypes = computed(() =>
   [...new Set(conclusions.value.map((c) => c.vuln_type))].sort())
 
+function short(v) { return v ? String(v).slice(0, 12) + '…' : '-' }
+function fmt(v) { return v ? String(v).replace('T', ' ').slice(0, 19) : '-' }
 function shown(v) { return v === null || v === undefined ? '未度量' : v }
 function pct(v) { return v === null || v === undefined ? '未度量' : (v * 100).toFixed(1) + '%' }
+
+// 筛选与排序落到 URL query：刷新或分享链接后恢复同一个视图
+const viewQuery = computed(() => {
+  const q = {}
+  if (stateFilter.value) q.state = stateFilter.value
+  if (sevFilter.value) q.sev = sevFilter.value
+  if (typeFilter.value) q.type = typeFilter.value
+  if (keyword.value.trim()) q.kw = keyword.value.trim()
+  if (sortKey.value !== 'severity') q.sort = sortKey.value
+  if (!sortAsc.value) q.asc = '0'
+  return q
+})
+watch(viewQuery, () => {
+  if (JSON.stringify(route.query) !== JSON.stringify(viewQuery.value)) {
+    router.replace({ path: route.path, query: viewQuery.value })
+  }
+})
+
+watch(() => route.params.scanId, (v) => {
+  const id = String(v || '')
+  if (id && id !== scanId.value) {
+    scanId.value = id
+    refresh()
+  } else if (!id) {
+    scanId.value = ''
+  }
+})
 
 function sortValue(row, key) {
   if (key === 'severity') {
@@ -148,6 +257,11 @@ function sortBy(key) {
 }
 
 async function load() { targets.value = await req('/targets') }
+async function loadScans() { scans.value = await req('/scans') }
+async function loadBacklog(silent = false) {
+  try { backlog.value = await req('/approvals/backlog') }
+  catch (e) { if (!silent) err.value = e.message }
+}
 
 // 清单批次的目标按"一次运行 = 一个样本"执行；样本编号写错会被后端拒绝
 // （不允许悄悄退化成一整批，否则漏报就无法归因到具体样本）。
@@ -156,6 +270,10 @@ const selectedBatch = computed(() => {
   return !!(t && t.catalog_batch_id)
 })
 const sampleId = ref('')
+
+function openScan(id) {
+  router.push({ path: '/scans/' + id, query: viewQuery.value })
+}
 
 async function run() {
   err.value = ''
@@ -166,15 +284,29 @@ async function run() {
     const r = await post('/scans', body)
     result.value = JSON.stringify(r, null, 2)
     scanId.value = r.scan_id
+    await router.replace({ path: '/scans/' + r.scan_id, query: viewQuery.value })
+    await loadScans()
     await refresh()
+    await loadBacklog()
   } catch (e) { err.value = e.message }
 }
 
-async function refresh() {
-  conclusions.value = await req('/conclusions?scan_id=' + scanId.value)
-  // 指标与报告同源（reporter.summary），避免前端另算一套口径
-  const report = await req(`/reports/${scanId.value}?format=json`)
-  metrics.value = report.metrics
+// 审批在另一个会话完成后，数据库与后端接口已生效；这里 poll + 切回标签页即刷新，
+// 不再出现"页面是旧快照、不刷新看不到"的情况。
+async function refresh(silent = false) {
+  if (!scanId.value) return
+  try {
+    const [conRes, report, chainRes] = await Promise.all([
+      req('/conclusions?scan_id=' + scanId.value),
+      req(`/reports/${scanId.value}?format=json`),
+      req(`/evidence/${scanId.value}/chain`),
+    ])
+    conclusions.value = conRes
+    // 指标与报告同源（reporter.summary），避免前端另算一套口径
+    metrics.value = report.metrics
+    chain.value = chainRes
+    await loadScans()
+  } catch (e) { if (!silent) err.value = e.message }
 }
 
 async function sign(id) {
@@ -184,6 +316,20 @@ async function sign(id) {
     await post(`/conclusions/${id}/sign`, { note })
     await refresh()
   } catch (e) { err.value = e.message }
+}
+
+async function sealHandoff() {
+  handoffMsg.value = null
+  try {
+    const r = await post('/approvals/handoff', {})
+    handoffMsg.value = {
+      ok: true,
+      text: r.sealed
+        ? `已写入交接证据 ${r.evidence_id}（${r.reason}），链头 ${short(r.record_hash)}`
+        : `堆积未变化，沿用交接证据 ${r.evidence_id}`,
+    }
+    await loadBacklog()
+  } catch (e) { handoffMsg.value = { ok: false, text: e.message } }
 }
 
 async function dl(fmt) {
@@ -196,12 +342,29 @@ async function dl(fmt) {
   a.click()
 }
 
-onMounted(load)
+let timer = null
+function onFocus() {
+  if (document.visibilityState === 'visible') {
+    if (scanId.value) refresh(true)
+    loadBacklog(true)
+  }
+}
+onMounted(async () => {
+  await load()
+  if (scanId.value) await refresh()
+  await loadBacklog()
+  timer = setInterval(onFocus, 5000)
+  window.addEventListener('focus', onFocus)
+})
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+  window.removeEventListener('focus', onFocus)
+})
 </script>
 
 <style scoped>
 .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .tools input, .tools select { padding: 4px 8px; }
 .sortable { cursor: pointer; user-select: none; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
@@ -212,10 +375,12 @@ onMounted(load)
 .b-CONFIRMED { background: #dcfce7; color: #166534; }
 .b-SUSPECTED { background: #fef3c7; color: #92400e; }
 .b-INCONCLUSIVE { background: #fed7aa; color: #9a3412; }
+.b-INCOMPLETE { background: #e0e7ff; color: #3730a3; }
 .b-REJECTED { background: #fee2e2; color: #991b1b; }
 .sev { padding: 1px 6px; border-radius: 4px; font-size: 12px; }
 .s-critical { background: #fee2e2; color: #7f1d1d; }
 .s-high { background: #ffedd5; color: #9a3412; }
 .s-medium { background: #fef9c3; color: #854d0e; }
 .s-low { background: #e0f2fe; color: #075985; }
+tr.active { background: #eff6ff; }
 </style>

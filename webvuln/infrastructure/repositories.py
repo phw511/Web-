@@ -42,6 +42,15 @@ class ScanRepository:
     def get_scan(self, scan_id: str) -> Optional[dict]:
         return self.db.one("SELECT * FROM scans WHERE id=?", (scan_id,))
 
+    def latest_evidence_hash(self, scan_id: str) -> str:
+        """该扫描最后一条证据的哈希（交接清单的证据锚点，空链返回空串）。"""
+        row = self.db.one(
+            "SELECT hash FROM evidence_index WHERE scan_id=?"
+            " ORDER BY COALESCE(scan_seq,9223372036854775807),created_at,id DESC LIMIT 1",
+            (scan_id,),
+        )
+        return (row or {}).get("hash") or ""
+
     def list_scans(self, limit: int = 50) -> list[dict]:
         return self.db.query(
             "SELECT * FROM scans ORDER BY started_at DESC LIMIT ?", (limit,)
