@@ -22,7 +22,9 @@ from __future__ import annotations
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.budget import BudgetExceeded
 from webvuln.contracts.verdict import differential_verdict
-from webvuln.detector.idor import DENIED_MARKERS, object_alternative
+from webvuln.detector.idor import (
+    DENIED_MARKERS, fill_empty_object_params, object_alternative,
+)
 from webvuln.models.schemas import (
     AttackFunctionMeta, AttackResult, FindingCandidate, HttpSpec, RiskLevel,
     VulnType, now_iso,
@@ -49,7 +51,10 @@ class IDORReadProbe(AttackFunction):
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
-        current = base.params.get(candidate.parameter, "")
+        # 空参先补默认对象值 "1"（检测器同一口径）：原对象 = 归一化后的取值，
+        # 相邻对象 = 下一个取值。否则会变成"空串 vs 1"，与检测器的 1 vs 2 分叉。
+        params = fill_empty_object_params(base.params)
+        current = params.get(candidate.parameter, "")
         neighbour = object_alternative(current)
         if neighbour is None:
             return AttackResult(
@@ -58,13 +63,16 @@ class IDORReadProbe(AttackFunction):
                 matched=False, suspected=False, executed_at=now_iso(),
             )
 
+        spec_original = base.model_copy(update={
+            "params": {**params, candidate.parameter: current}
+        })
         spec_other = base.model_copy(update={
-            "params": {**base.params, candidate.parameter: neighbour}
+            "params": {**params, candidate.parameter: neighbour}
         })
 
-        original = gateway.send_attack(base)
+        original = gateway.send_attack(spec_original)
         other = gateway.send_attack(spec_other)
-        replay_original = gateway.send_attack(base)
+        replay_original = gateway.send_attack(spec_original)
         replay_other = gateway.send_attack(spec_other)
 
         verdict = differential_verdict(
@@ -161,13 +169,16 @@ class IDORAccessProbe(AttackFunction):
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
-        resp_a = gateway.send_attack(base)
+        # 空参补默认对象值 "1"：两个身份都访问同一个具体对象，而不是空串。
+        spec = base.model_copy(update={
+            "params": fill_empty_object_params(base.params)})
+        resp_a = gateway.send_attack(spec)
         configured = getattr(gateway, "identity_configured", None)
         send_b = getattr(gateway, "send_attack_as_b", None)
-        if not callable(configured) or not configured(base.url, "b") \
+        if not callable(configured) or not configured(spec.url, "b") \
                 or not callable(send_b):
             return AttackResult(
-                decision_id=decision_id, request=base,
+                decision_id=decision_id, request=spec,
                 response_status=resp_a.status_code,
                 response_excerpt=(
                     "[判定] 目标未配置第二身份，越权访问无法确认，仅判疑似（SUSPECTED）\n"
@@ -176,13 +187,13 @@ class IDORAccessProbe(AttackFunction):
                 matched=False, suspected=True, executed_at=now_iso(),
             )
         try:
-            resp_b1 = send_b(base)
-            resp_b2 = send_b(base)
+            resp_b1 = send_b(spec)
+            resp_b2 = send_b(spec)
         except BudgetExceeded:
             raise
         except Exception as exc:  # noqa: BLE001 — 对照请求失败只降为疑似并留痕
             return AttackResult(
-                decision_id=decision_id, request=base,
+                decision_id=decision_id, request=spec,
                 response_status=resp_a.status_code,
                 response_excerpt=(
                     f"[判定] 第二身份请求失败（{type(exc).__name__}），"
@@ -205,7 +216,7 @@ class IDORAccessProbe(AttackFunction):
             note = "第二身份读到的内容与原身份不同，判为按身份渲染"
             matched = suspected = False
         return AttackResult(
-            decision_id=decision_id, request=base,
+            decision_id=decision_id, request=spec,
             response_status=resp_b1.status_code,
             response_excerpt=(f"[判定] {note}\n" + (resp_b1.body or "")[:320]),
             matched=matched, suspected=suspected and not matched,

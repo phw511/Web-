@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,6 +36,20 @@ class CatalogError(ValueError):
     """清单不可用（结构/授权/唯一性任一不通过）。"""
 
 
+def _clean_markers(raw) -> list[str]:
+    """把标记字段规整成去空、去重、保序的字符串列表；类型不符当空。"""
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in raw:
+        marker = str(item or "").strip()
+        if marker and marker not in out:
+            out.append(marker)
+    return out
+
+
 @dataclass
 class CatalogSample:
     sample_id: str
@@ -46,6 +60,9 @@ class CatalogSample:
     account_role: str | None = None
     request_template: str = ""
     input_description: str = ""
+    # v1.1.9：清单侧可选声明的 LFI 成功标记。公开清单没有该字段时为空列表，
+    # 由旁路标注文件（parse_lfi_markers）补齐，不改第三方封存的清单本体。
+    lfi_markers: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -55,6 +72,7 @@ class CatalogSample:
             "account_role": self.account_role,
             "request_template": self.request_template,
             "input_description": self.input_description,
+            "lfi_markers": list(self.lfi_markers),
         }
 
     @classmethod
@@ -68,6 +86,7 @@ class CatalogSample:
             account_role=raw.get("account_role"),
             request_template=str(raw.get("request_template") or ""),
             input_description=str(raw.get("input_description") or ""),
+            lfi_markers=_clean_markers(raw.get("lfi_markers")),
         )
 
     def param_map(self, default_value: str = "") -> dict[str, str]:
@@ -108,12 +127,42 @@ class CatalogBundle:
     def auth_required_samples(self) -> list[CatalogSample]:
         return [s for s in self.samples if s.requires_auth]
 
+    def all_lfi_markers(self) -> list[str]:
+        """整批样本声明的 LFI 标记并集（去重保序）。"""
+        out: list[str] = []
+        for sample in self.samples:
+            for marker in sample.lfi_markers:
+                if marker not in out:
+                    out.append(marker)
+        return out
+
+    def with_lfi_markers(self, mapping: dict[str, list[str]]) -> "CatalogBundle":
+        """把旁路标注文件里的 sample_id → 标记合并进清单（不改原清单文件）。
+
+        标注引用了清单中不存在的样本编号时直接拒绝：多半是抄错编号，
+        静默忽略会让"以为标注生效了"变成漏报。
+        """
+        if not mapping:
+            return self
+        known = {s.sample_id for s in self.samples}
+        unknown = sorted(sid for sid in mapping if sid not in known)
+        if unknown:
+            raise CatalogError(f"标注文件引用了清单中不存在的样本：{unknown}")
+        merged: list[CatalogSample] = []
+        for sample in self.samples:
+            extra = [m for m in _clean_markers(mapping.get(sample.sample_id))
+                     if m not in sample.lfi_markers]
+            merged.append(replace(sample, lfi_markers=[*sample.lfi_markers, *extra])
+                          if extra else sample)
+        return replace(self, samples=merged)
+
     def summary(self) -> dict:
         return {
             "mode": self.mode, "testbed_version": self.testbed_version,
             "rules_version": self.rules_version, "base_url": self.base_url,
             "sample_count": len(self.samples),
             "auth_required": len(self.auth_required_samples()),
+            "lfi_markers": self.all_lfi_markers(),
             "allowed_hosts": list(self.allowed_hosts),
             "registered_probes": list(self.registered_probes),
             "accounts": [
@@ -234,6 +283,40 @@ def parse_credentials(raw: str | bytes | dict) -> dict[str, dict[str, str]]:
         cleaned = {str(k): str(v) for k, v in headers.items() if str(k).strip()}
         if cleaned:
             out[str(username)] = cleaned
+    return out
+
+
+def parse_lfi_markers(raw: str | bytes | dict) -> dict[str, list[str]]:
+    """解析 LFI 旁路标注：`sample_id → 成功标记列表`。
+
+    与公开清单分开交接：第三方封存的 `sample_catalog.json` 在 checksums 内且
+    要求零泄密（不含类别/期望），所以标记不改清单本体，走独立标注文件，
+    形状与凭据文件一致（`{"samples": {"PRAC-003": ["..."]}}`，也接受顶层
+    直接就是 `sample_id → 标记` 的映射）。
+    """
+    if isinstance(raw, dict):
+        data = raw
+    else:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError) as exc:
+            raise CatalogError(f"标注文件不是合法 JSON：{exc}") from exc
+    _require(isinstance(data, dict), "标注文件顶层必须是 JSON 对象")
+    mapping = data.get("samples", data)
+    _require(isinstance(mapping, dict), "标注文件的 samples 必须是对象（样本编号 → 标记列表）")
+
+    out: dict[str, list[str]] = {}
+    for sample_id, markers in mapping.items():
+        sid = str(sample_id or "").strip()
+        _require(bool(sid), "标注文件存在空的样本编号")
+        if isinstance(markers, str) or isinstance(markers, (list, tuple)):
+            cleaned = _clean_markers(markers)
+        else:
+            raise CatalogError(
+                f"样本 {sid} 的 LFI 标记必须是字符串或字符串列表")
+        _require(bool(cleaned), f"样本 {sid} 的 LFI 标记为空")
+        out[sid] = cleaned
     return out
 
 

@@ -5,18 +5,18 @@
 是注入、攻击函数说已复现"的矛盾结论——而结论最终由攻击函数决定，等于漏洞
 判定取决于最宽松的那一处实现。
 
-代价：一次验证要 4 个请求（恒真/恒假各两次，用于确认响应稳定）。
-在 `max_attack_requests_per_target=50` 的预算下，单个目标最多验证 12 个候选。
+代价：一次验证最多 8 个请求（两种载荷形态 × 恒真/恒假各两次，用于确认响应
+稳定；按取值类型匹配的形态排在前，命中即停）。引号形态命中时仍是 4 个请求；
+在 `max_attack_requests_per_target=50` 的预算下，单个目标最多验证 6 个候选。
 """
 from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.verdict import (
     SQLI_ERROR_PAYLOAD,
-    SQLI_FALSE_PAYLOAD,
-    SQLI_TRUE_PAYLOAD,
     differential_verdict,
     error_keyword_verdict,
+    sqli_boolean_pairs,
 )
 from webvuln.models.schemas import (
     AttackFunctionMeta, AttackResult, FindingCandidate, HttpSpec, RiskLevel,
@@ -31,8 +31,13 @@ class SQLiBooleanProbe(AttackFunction):
         vuln_type=VulnType.SQLI,
         risk_level=RiskLevel.LOW,
         reversible=True,
-        side_effects="4 次只读 GET 请求（恒真/恒假各两次，用于复验），无写操作",
-        expected_signal="恒真/恒假响应长度差超过阈值，且同一请求重放逐字节一致",
+        side_effects=(
+            "最多 8 次只读 GET 请求（两种载荷形态，各恒真/恒假两次用于复验；"
+            "命中即停），无写操作"
+        ),
+        expected_signal=(
+            "任一形态下恒真/恒假响应长度差超过阈值，且同一请求重放逐字节一致"
+        ),
     )
 
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
@@ -44,24 +49,34 @@ class SQLiBooleanProbe(AttackFunction):
                 "params": {**base.params, param: base.params.get(param, "") + suffix}
             })
 
-        spec_true = _spec(SQLI_TRUE_PAYLOAD)
-        spec_false = _spec(SQLI_FALSE_PAYLOAD)
+        last_verdict = None
+        last_spec = base
+        last_resp = None
+        for true_payload, false_payload in sqli_boolean_pairs(
+                base.params.get(param, "")):
+            spec_true = _spec(true_payload)
+            spec_false = _spec(false_payload)
 
-        resp_true = gateway.send_attack(spec_true)
-        resp_false = gateway.send_attack(spec_false)
-        # 复验：确认这两个响应不是页面随机内容造成的偶然长度差
-        replay_true = gateway.send_attack(spec_true)
-        replay_false = gateway.send_attack(spec_false)
+            resp_true = gateway.send_attack(spec_true)
+            resp_false = gateway.send_attack(spec_false)
+            # 复验：确认这两个响应不是页面随机内容造成的偶然长度差
+            replay_true = gateway.send_attack(spec_true)
+            replay_false = gateway.send_attack(spec_false)
 
-        verdict = differential_verdict(
-            resp_true.body, resp_false.body,
-            replay_true.body, replay_false.body,
-            label_a="恒真条件", label_b="恒假条件",
-        )
+            verdict = differential_verdict(
+                resp_true.body, resp_false.body,
+                replay_true.body, replay_false.body,
+                label_a="恒真条件", label_b="恒假条件",
+            )
+            last_verdict, last_spec, last_resp = verdict, spec_false, resp_false
+            if verdict.matched:
+                break
 
+        verdict = last_verdict
+        resp_false = last_resp
         return AttackResult(
             decision_id=decision_id,
-            request=spec_false,
+            request=last_spec,
             response_status=resp_false.status_code,
             response_excerpt=(f"[判定] {verdict.reason}\n" + resp_false.body[:360]),
             matched=verdict.matched,

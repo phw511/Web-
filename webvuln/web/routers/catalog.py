@@ -10,7 +10,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from webvuln.catalog.importer import CatalogError, parse_catalog, parse_credentials
+from webvuln.catalog.importer import (
+    CatalogError, parse_catalog, parse_credentials, parse_lfi_markers,
+)
 from webvuln.container import Container
 from webvuln.contracts.authz import AuthorizationError
 from webvuln.models.schemas import Role
@@ -23,6 +25,9 @@ class CatalogImportIn(BaseModel):
     # 清单原文（前端直接传文件内容）。用对象也接受，便于 CLI/测试复用。
     catalog: dict | str
     credentials: dict | str | None = None
+    # v1.1.9：LFI 成功标记旁路标注（样本编号 → 标记列表），与清单分开传，
+    # 不改第三方封存的 sample_catalog.json 本体。
+    lfi_markers: dict | str | None = None
     justification: str = ""
     allow_private: bool = True
     source_name: str = ""
@@ -60,6 +65,8 @@ def import_catalog(body: CatalogImportIn,
         )
         credentials = (parse_credentials(body.credentials)
                        if body.credentials else {})
+        if body.lfi_markers:
+            bundle = bundle.with_lfi_markers(parse_lfi_markers(body.lfi_markers))
     except CatalogError as exc:
         raise HTTPException(400, str(exc))
     try:

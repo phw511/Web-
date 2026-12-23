@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS targets(
   approved_at TEXT,
   expires_at TEXT,
   allow_private INTEGER DEFAULT 0,
-  catalog_batch_id TEXT NOT NULL DEFAULT ''   -- v1.1.8：清单导入批次（手工注册为空）
+  catalog_batch_id TEXT NOT NULL DEFAULT '',  -- v1.1.8：清单导入批次（手工注册为空）
+  lfi_markers TEXT NOT NULL DEFAULT '[]'      -- v1.1.9：清单声明的 LFI 成功标记（JSON 列表）
 );
 CREATE TABLE IF NOT EXISTS scans(
   id TEXT PRIMARY KEY,

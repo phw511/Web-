@@ -75,6 +75,9 @@ def build_parser() -> argparse.ArgumentParser:
     cat_import.add_argument("--file", required=True, help="sample_catalog.json 路径")
     cat_import.add_argument("--credentials",
                             help="独立渠道下发的凭据 JSON（账号 → 请求头）")
+    cat_import.add_argument(
+        "--lfi-markers",
+        help="LFI 成功标记旁路标注 JSON（样本编号 → 标记列表；不改公开清单本体）")
     cat_import.add_argument("--user", default="cli-submitter")
     cat_import.add_argument("--justification", default="")
     cat_import.add_argument("--no-allow-private", action="store_true",
@@ -170,7 +173,7 @@ def _cmd_import_catalog(args, container: Container) -> None:
     from pathlib import Path
 
     from webvuln.catalog.importer import (
-        file_sha256, parse_catalog, parse_credentials,
+        file_sha256, parse_catalog, parse_credentials, parse_lfi_markers,
     )
 
     path = Path(args.file)
@@ -178,6 +181,9 @@ def _cmd_import_catalog(args, container: Container) -> None:
         path.read_text(encoding="utf-8"),
         source_name=path.name, source_sha256=file_sha256(path),
     )
+    if getattr(args, "lfi_markers", None):
+        bundle = bundle.with_lfi_markers(parse_lfi_markers(
+            Path(args.lfi_markers).read_text(encoding="utf-8")))
     credentials = {}
     if args.credentials:
         credentials = parse_credentials(

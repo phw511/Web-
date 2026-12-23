@@ -34,6 +34,21 @@ def _json_dict(raw) -> dict:
     return {str(k): str(v) for k, v in parsed.items()} if isinstance(parsed, dict) else {}
 
 
+def _json_list(raw) -> list[str]:
+    """把库里的 JSON 文本读成字符串列表；空值/坏值一律当空列表。"""
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple)):
+        return [str(v) for v in raw if str(v).strip()]
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(v) for v in parsed if str(v).strip()]
+
+
 def _row_to_target(row: dict) -> TargetRegistration:
     return TargetRegistration(
         id=row["id"], url=row["url"],
@@ -48,6 +63,7 @@ def _row_to_target(row: dict) -> TargetRegistration:
         # 旧库没有这一列，迁移后默认空串；`.get` 是为了让"未迁移的库"
         # 也能读出来（宁可批次号丢失，也不让整个目标列表打不开）。
         catalog_batch_id=row.get("catalog_batch_id") or "",
+        lfi_markers=_json_list(row.get("lfi_markers")),
     )
 
 
@@ -62,10 +78,12 @@ class AuthorizerService(Authorizer):
         auth_headers_a: Optional[dict] = None,
         auth_headers_b: Optional[dict] = None,
         catalog_batch_id: str = "",
+        lfi_markers: Optional[list[str]] = None,
     ) -> TargetRegistration:
         origin = EgressGateway.origin_of(url)
         if self.db.one("SELECT id FROM targets WHERE url = ?", (origin,)):
             raise AuthorizationError(f"目标已存在: {origin}")
+        markers = [str(m).strip() for m in (lfi_markers or []) if str(m).strip()]
         reg = TargetRegistration(
             id=uid("tgt"), url=origin, scope_paths=scope_paths or ["/"],
             base_params=base_params, justification=justification,
@@ -74,17 +92,19 @@ class AuthorizerService(Authorizer):
             auth_headers_a=dict(auth_headers_a or {}),
             auth_headers_b=dict(auth_headers_b or {}),
             catalog_batch_id=catalog_batch_id,
+            lfi_markers=markers,
         )
         self.db.execute(
             "INSERT INTO targets(id,url,scope,base_params,justification,status,"
             "submitted_by,submitted_at,allow_private,auth_headers_a,auth_headers_b,"
-            "catalog_batch_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            "catalog_batch_id,lfi_markers) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (reg.id, reg.url, json.dumps(reg.scope_paths),
              json.dumps(reg.base_params), justification, reg.status.value,
              username, reg.submitted_at, int(allow_private),
              json.dumps(reg.auth_headers_a, ensure_ascii=False),
              json.dumps(reg.auth_headers_b, ensure_ascii=False),
-             catalog_batch_id),
+             catalog_batch_id,
+             json.dumps(markers, ensure_ascii=False)),
         )
         return reg
 

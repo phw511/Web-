@@ -38,12 +38,26 @@ DENIED_MARKERS = ("access denied", "forbidden", "unauthorized", "not allowed",
 
 
 def object_alternative(value: str) -> str | None:
-    """给出一个"相邻对象"的取值；无法推断时返回 None（不探测）。"""
+    """给出一个"相邻对象"的取值；无法推断时返回 None（不探测）。
+
+    空参数（清单导入的样本参数值都是空串）按默认对象值 "1" 处理，相邻值为 "2"。
+    """
+    if not (value or "").strip():
+        return "1"
     if value.isdigit():
         return str(int(value) + 1)
     if any(hint in value.lower() for hint in HINTS):
         return "1" if value != "1" else "2"
     return None
+
+
+def fill_empty_object_params(params: dict[str, str], default: str = "1") -> dict[str, str]:
+    """把空值参数补成默认对象值，非空参数原样保留。
+
+    检测器与两个 IDOR 攻击函数共用这一份归一化：空参的"原对象"是 default，
+    相邻对象是 default 的下一个取值（见 `object_alternative`）。
+    """
+    return {k: (v if (v or "").strip() else default) for k, v in params.items()}
 
 
 def _with_headers(spec: HttpSpec, headers: dict) -> HttpSpec:
@@ -65,61 +79,110 @@ class IDORDetector(BaseDetector):
 
     def detect(self, gateway, target, base, scan_id) -> list[FindingCandidate]:
         out: list[FindingCandidate] = []
-        probes = [(k, object_alternative(v)) for k, v in base.params.items()]
-        probes = [(k, alt) for k, alt in probes if alt]
-        if not probes:
-            return out
-
         headers_a = dict(getattr(target, "auth_headers_a", {}) or {})
         headers_b = dict(getattr(target, "auth_headers_b", {}) or {})
         dual = bool(headers_a) and bool(headers_b)
         base_a = _with_headers(base, headers_a)
+        raw_params = dict(base_a.params)
+        empty_params = [k for k, v in raw_params.items()
+                        if not (v or "").strip()]
 
+        # 空参先用默认对象值 "1" 重建基线（清单导入的样本参数值全是空串）。
+        base_filled = base_a.model_copy(update={
+            "params": fill_empty_object_params(raw_params)})
         try:
-            baseline = gateway.send(base_a)
-            baseline_replay = gateway.send(base_a)
+            baseline = gateway.send(base_filled)
+            baseline_replay = gateway.send(base_filled)
         except PROBE_FAILURES:
             return out
-        if baseline.status_code != 200:
+
+        if baseline.status_code == 200:
+            for param, value in base_filled.params.items():
+                alt = object_alternative(value)
+                if not alt:
+                    continue
+                spec = base_filled.model_copy(update={
+                    "params": {**base_filled.params, param: alt}})
+                try:
+                    other = gateway.send(spec)
+                    other_replay = gateway.send(spec)
+                except PROBE_FAILURES:
+                    continue
+                if other.status_code != 200:
+                    continue
+                verdict = differential_verdict(
+                    baseline.body, other.body,
+                    baseline_replay.body, other_replay.body,
+                    label_a="原对象", label_b=f"相邻对象({param}={alt})",
+                )
+                if not verdict.matched or _denied(other):
+                    continue
+                out.append(self._build_candidate(
+                    gateway, target, scan_id, base, headers_b, dual,
+                    param, alt, spec, other, verdict))
             return out
 
-        for param, alt in probes:
-            spec = base_a.model_copy(update={"params": {**base_a.params, param: alt}})
-            try:
-                other = gateway.send(spec)
-                other_replay = gateway.send(spec)
-            except PROBE_FAILURES:
+        # 基线非 200：普通参数维持原口径直接放弃；只有空参数允许降级——
+        # 拿不到"原对象"基线时，分别取 1 与 2 两个候选对象互比对象性证据。
+        # 仍要求各自重放稳定，且至少一方 200：两边都非 200 时响应差异只是
+        # 错误页/404 模板的差别，不作为对象证据。
+        if not empty_params:
+            return out
+        for param in empty_params:
+            pair: dict[str, tuple] = {}
+            specs: dict[str, HttpSpec] = {}
+            for value in ("1", "2"):
+                spec = base_a.model_copy(update={
+                    "params": {**raw_params, param: value}})
+                specs[value] = spec
+                try:
+                    resp = gateway.send(spec)
+                    replay = gateway.send(spec)
+                except PROBE_FAILURES:
+                    pair = {}
+                    break
+                pair[value] = (resp, replay)
+            if not pair:
                 continue
-            if other.status_code != 200:
-                continue
-
+            first, first_replay = pair["1"]
+            second, second_replay = pair["2"]
             verdict = differential_verdict(
-                baseline.body, other.body,
-                baseline_replay.body, other_replay.body,
-                label_a="原对象", label_b=f"相邻对象({param}={alt})",
+                first.body, second.body, first_replay.body, second_replay.body,
+                label_a=f"对象({param}=1)", label_b=f"对象({param}=2)",
             )
-            if not verdict.matched or _denied(other):
+            if not verdict.matched or _denied(first) or _denied(second):
                 continue
-
-            confirmed_by_b, b_note = self._cross_identity(
-                gateway, spec, other, headers_b, alt, param)
-            if dual:
-                claim = (f"参数「{param}」对象引用差异成立：{verdict.reason}；"
-                         f"{b_note}")
+            if second.status_code == 200:
+                alt, spec, other = "2", specs["2"], second
+            elif first.status_code == 200:
+                alt, spec, other = "1", specs["1"], first
             else:
-                claim = (f"参数「{param}」疑似对象引用：{verdict.reason}；"
-                         "目标未注册第二个身份，无法证明\"读到了别人的对象\"，"
-                         "仅构成疑似（确认需两身份对照）")
-
-            out.append(FindingCandidate(
-                id=uid("cand"), scan_id=scan_id, target_id=target.id,
-                vuln_type=VulnType.IDOR, endpoint=base.url, parameter=param,
-                endpoint_params=dict(base.params),
-                claim=claim, detector=self.name, created_at=now_iso(),
-                response_excerpt=_excerpt(other.body),
-                response_status=other.status_code,
-            ))
+                continue
+            out.append(self._build_candidate(
+                gateway, target, scan_id, base, headers_b, dual,
+                param, alt, spec, other, verdict))
         return out
+
+    def _build_candidate(self, gateway, target, scan_id, base, headers_b,
+                         dual, param, alt, spec, other, verdict
+                         ) -> FindingCandidate:
+        _, b_note = self._cross_identity(
+            gateway, spec, other, headers_b, alt, param)
+        if dual:
+            claim = (f"参数「{param}」对象引用差异成立：{verdict.reason}；"
+                     f"{b_note}")
+        else:
+            claim = (f"参数「{param}」疑似对象引用：{verdict.reason}；"
+                     "目标未注册第二个身份，无法证明\"读到了别人的对象\"，"
+                     "仅构成疑似（确认需两身份对照）")
+        return FindingCandidate(
+            id=uid("cand"), scan_id=scan_id, target_id=target.id,
+            vuln_type=VulnType.IDOR, endpoint=base.url, parameter=param,
+            endpoint_params=dict(base.params),
+            claim=claim, detector=self.name, created_at=now_iso(),
+            response_excerpt=_excerpt(other.body),
+            response_status=other.status_code,
+        )
 
     @staticmethod
     def _cross_identity(gateway, spec: HttpSpec, other, headers_b: dict,

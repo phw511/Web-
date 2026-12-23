@@ -1,5 +1,76 @@
 # 变更清单
 
+## v1.1.9（2026-12-23）：清单样本验证补齐（SQLi 双形态 / IDOR 空参 / LFI 标记口径）
+
+> 基准：v1.1.8。起因是第三方练习靶场样本参数值全为空串，现有 SQLi 布尔载荷只覆盖
+> 引号上下文、IDOR 对空参不探测、LFI 只认系统文件行。本轮按确认口径做离线修正与验证；
+> 练习靶场可运行件不在手边，**未做实机复跑**。
+> 实测（2026-12-23，Python 3.13.14 / Windows）：`python -m pytest -q` →
+> **465 passed, 1 skipped, 0 failed**（基线 439 passed，新增 `tests/test_v119_practice_fixes.py` 26 条）；
+> `python -m webvuln.cli lab-eval --out <dir> --with-crypto`：TP=5 / FP=0 / FN=0 / TN=10、
+> `expected_match=true`、`evidence_records=33`、33/33 加密、签名验签通过；
+> `sim-demo` 正常结束（`auto_executed=2`、`pending_approval=0`）。**未提交、未推送**。
+
+### 一、SQLi 布尔载荷双形态（`contracts/verdict.py` + `detector/sqli.py` + `attacker/attacks/sqli_probe.py`）
+
+- 新增 `SQLI_NUM_TRUE_PAYLOAD = "0 OR 1=1 -- "` / `SQLI_NUM_FALSE_PAYLOAD = "0 OR 1=2 -- "`
+  与 `sqli_boolean_pairs(value)`：纯数字取值先试数值形态，其余（含清单导入的空串）先试引号形态；
+  命中即停，只有第一种形态不成立才发第二种的请求。
+- 数值形态用 `0 OR ...` 而不是后缀 ` AND 1=1 -- `：清单参数值为空串时，后缀拼上去是
+  `WHERE id =  AND 1=1`（恒真恒假同为语法错误，没有差分）；`0 OR ...` 拼在空串或数字后都成立，
+  拼进字符串上下文则只是普通文本，不会误报。
+- 检测器 `_boolean_signal` 与攻击函数 `SQLiBooleanProbe` 共用 `sqli_boolean_pairs`；攻击函数
+  最多 8 次只读 GET（原 4 次），`side_effects` 同步更新。
+- 覆盖：数值上下文空参命中且检测器/攻击函数一致、数字取值数值形态优先且命中即停、
+  字符串上下文空参仍命中。
+
+### 二、IDOR 空参默认对象值 + 降级互比 + 探针统一（`detector/idor.py` + `attacker/attacks/idor_probe.py`）
+
+- `object_alternative("")` 返回 `"1"`；新增 `fill_empty_object_params()`（空值补 `"1"`，非空原样保留）。
+- 检测器：空参先用 `"1"` 重建基线（原对象 1、相邻对象 2）；基线非 200 时仅对空参降级为
+  1/2 两候选互比（各自重放稳定、至少一方 200、无拒绝措辞），普通参数维持原口径直接放弃。
+  修正了"先按 200 过滤再进互比分支"导致降级分支永远不执行的死代码。
+- `IDORReadProbe` 用归一化后的 1 对 2（原来会拿空串对 1）；`IDORAccessProbe` 两个身份都访问
+  默认对象 1（原来都访问空串，空值入口返回 200 同内容时会误确认）。
+- 覆盖：空参基线 1→2 出候选、pairwise 降级（含双方非 200 拒绝）、非空参旧口径、
+  两个探针的请求参数序列。
+
+### 三、LFI 统一判定 + 通用特征（`contracts/verdict.py` + `detector/lfi.py` + `attacker/attacks/lfi_probe.py`）
+
+- `verdict.py` 新增 `LFI_GENERIC_INDICATORS`（`root:x:0:0:`、`[extensions]`、`boot loader`、
+  `for 16-bit app support`、`volume serial number`）、`LFI_FLAG_PATTERN`
+  （`flag/ctf/htb/thm/picoctf{...}`，4–128 字符）、`LfiVerdict` 与 `lfi_content_verdict()`：
+  清单声明标记 → 系统/配置文件特征 → 标记类返回兜底；比较前经 `residual_text`
+  反转义/折叠空白/剔除回显载荷，大小写不敏感。
+- 标记类返回命中后返回 `needs_baseline=True`，由调用方补一次未注入基线；标记在基线中已存在
+  则不算证据（避免正常页面自带 `flag{...}` 文案误报）。
+- `LFIDetector` 改名 `lfi_traversal_v2`，优先读 `target.lfi_markers`；声明标记与通用特征**叠加**；
+  候选补 `endpoint_params`（原先缺失，审批后攻击会退回目标根参数）。
+- `lfi_traversal_probe` / `lfi_sensitive_file_probe` 共用 `lfi_content_verdict`（原来只认口令
+  文件行，标记类候选会在审批后判 INCONCLUSIVE）；命中标记类返回时追加一次未注入基线对照。
+- 未把方案文档里的 `wvlfi:` 占位符写进代码（编造标记，不是真实样本特征）。
+
+### 四、清单旁路标注 `lfi_markers` 全链路（迁移 v8）
+
+- `catalog/importer.py`：`CatalogSample` 新增可选 `lfi_markers`（样本自带字段也接受）；新增
+  `parse_lfi_markers()`（`{"samples": {sample_id: [标记]}}` 或顶层映射）与
+  `CatalogBundle.with_lfi_markers()`（引用不存在样本编号报 `CatalogError`）。
+- `catalog/service.py`：整批标记并集写入 `targets.lfi_markers`（迁移 v8 新增列，默认 `'[]'`）；
+  导入结果返回 `lfi_markers`。
+- 传递：`TargetRegistration.lfi_markers` → `DetectorEngine`（写入 `HttpSpec.lfi_markers` 元数据，
+  传输层不发送）→ `LFIDetector`；扫描与中危审批执行时的 `_attack_base(target, candidate)`
+  同样带标记 → LFI 探针。
+- 入口：`import-catalog --lfi-markers <file>`；`POST /api/catalog/import` 可选 `lfi_markers`。
+  **不改第三方 `sample_catalog.json` 本体**（在 `checksums.sha256` 内且要求零泄密）。
+- 覆盖：标注解析与非法/未知样本拒绝、落库与回读、HTTP 导入、v7→v8 迁移、标记经引擎与
+  `_attack_base` 透传。
+
+### 五、本轮未做 / 待外部条件
+
+- 未对 `127.0.0.1:19001` 练习靶场实机复跑 PRAC-001–008：可运行件不在手边，PRAC-001/002
+  是否确认、LFI 样本真实标记形态待靶场就绪后验证；`flag{...}` 正则只是保守兜底。
+- 前端未加"旁路标注文件"选择框（API / CLI 已支持）；改动未提交 git。
+
 ## v1.1.8（2026-12-21）：第三方公开清单导入 + 批次授权（跨组对照前置）
 
 > 基准：v1.1.7（commit `d0d6dee`）。起因是第三方 12-21 下发

@@ -37,6 +37,26 @@ SQLI_ERROR_PAYLOAD = "'"
 SQLI_TRUE_PAYLOAD = "' AND '1'='1' -- "
 SQLI_FALSE_PAYLOAD = "' AND '1'='2' -- "
 
+# 数值上下文（WHERE id = {input}）拼入带引号载荷直接语法错误；字符串上下文
+# 拼入无引号形态也可能报错。数值形态自带左操作数 `0 OR ...`：拼在空值后是
+# `id = 0 OR 1=1`，拼在数字后是 `id = 10 OR 1=1`，两种都构成合法 SQL；
+# 拼进字符串字面量则只是普通文本，不产生差分。
+SQLI_NUM_TRUE_PAYLOAD = "0 OR 1=1 -- "
+SQLI_NUM_FALSE_PAYLOAD = "0 OR 1=2 -- "
+
+
+def sqli_boolean_pairs(value: str) -> tuple[tuple[str, str], tuple[str, str]]:
+    """布尔探测载荷对（恒真, 恒假），与取值类型匹配的形态排在前面。
+
+    取值是纯数字时先试数值形态，其余（含清单导入的空串）先试引号形态；
+    第一种形态不命中时再试第二种。检测器与攻击函数共用这一份排序。
+    """
+    numeric = (SQLI_NUM_TRUE_PAYLOAD, SQLI_NUM_FALSE_PAYLOAD)
+    quoted = (SQLI_TRUE_PAYLOAD, SQLI_FALSE_PAYLOAD)
+    if str(value or "").strip().isdigit():
+        return (numeric, quoted)
+    return (quoted, numeric)
+
 # 只收"报错才会出现"的短语。产品名（mysql / sqlite / postgresql）不算证据——
 # 正常文档、页脚、教程里到处都有，把它们当特征就是在制造误报。
 ERROR_KEYWORDS = (
@@ -218,6 +238,89 @@ def evaluated_verdict(
     if require_context and require_context not in residue:
         return DiffVerdict(False, "回显已剔除，剩余文本中未见求值上下文（判定为仅回显）")
     return content_verdict(body, markers, label=label, echoed=(payload,))
+
+
+# ---- LFI 命中特征：系统/配置文件行 + 通用标记类返回 ----
+# 只收"读到该文件才会出现"的短语，以及标记类返回（flag{...} 等）的保守正则。
+LFI_GENERIC_INDICATORS: tuple[str, ...] = (
+    "root:x:0:0:",            # /etc/passwd
+    "[extensions]",           # php.ini
+    "boot loader",            # boot.ini
+    "for 16-bit app support", # win.ini
+    "volume serial number",   # Windows 目录列表
+)
+# 标记类返回：flag{...} / ctf{...} 等，长度设下限避免把普通文本里的
+# 同名短串当成证据；要求前一个字符不是字母数字，避免误配 `megaflag{...}`。
+LFI_FLAG_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:flag|ctf|htb|thm|picoctf)\{[^{}\s]{4,128}\}",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class LfiVerdict:
+    """LFI 响应判定结果。
+
+    `needs_baseline` 只在命中"通用标记类返回"时为真：这个标记可能是正常页面
+    自带的文字，必须再拿一次未注入的基线响应比对（标记在基线里也有就不算证据）。
+    系统文件行与清单声明的标记不需要这一步。
+    """
+
+    matched: bool
+    reason: str
+    marker: str = ""
+    kind: str = ""            # declared / indicator / generic / ""
+    needs_baseline: bool = False
+
+
+def lfi_content_verdict(
+    body: str,
+    payload: str = "",
+    declared_markers: Sequence[str] = (),
+    *,
+    baseline_body: str | None = None,
+    extra_indicators: Sequence[str] = (),
+) -> LfiVerdict:
+    """LFI 命中判定：清单声明标记 → 系统/配置文件特征 → 标记类返回兜底。
+
+    - 比较域先经 `residual_text`（HTML 反转义 + 空白折叠 + 剔除回显载荷），
+      大小写不敏感；`declared_markers` 与通用表是叠加关系：声明过的标记在
+      `declared_markers` 为空时等价于不存在，回落到通用表；
+    - 标记类返回（`flag{...}` 等）命中后，若 `baseline_body` 为 None 则返回
+      `needs_baseline=True`，由调用方补一次未注入请求后再判定；基线里已经
+      存在的同类标记不算证据，避免正常页面文案造成误报。
+    """
+    residue = residual_text(body, (payload,) if payload else ())
+    lowered = residue.lower()
+    for raw_marker in declared_markers:
+        marker = str(raw_marker or "").strip()
+        if marker and marker.lower() in lowered:
+            return LfiVerdict(
+                True, f"命中清单声明标记「{marker}」", marker, "declared")
+    for marker in tuple(extra_indicators) + tuple(LFI_GENERIC_INDICATORS):
+        if marker and marker.lower() in lowered:
+            return LfiVerdict(
+                True, f"命中系统/配置文件特征「{marker}」", marker, "indicator")
+    token_match = LFI_FLAG_PATTERN.search(residue)
+    if token_match:
+        token = token_match.group(0)
+        if baseline_body is None:
+            return LfiVerdict(
+                False,
+                f"响应含标记类返回「{token}」，需与未注入基线比对后才能作为证据",
+                token, "generic", needs_baseline=True,
+            )
+        base_residue = residual_text(
+            baseline_body, (payload,) if payload else ())
+        if token.lower() in base_residue.lower():
+            return LfiVerdict(
+                False, f"标记「{token}」在未注入基线中已存在，不构成证据")
+        return LfiVerdict(
+            True,
+            f"命中标记类返回「{token}」（未注入基线中不存在）",
+            token, "generic",
+        )
+    return LfiVerdict(False, "未命中系统文件或受限内容标记")
 
 
 @dataclass(frozen=True)

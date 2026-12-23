@@ -82,12 +82,16 @@ class CatalogService:
                 f"allowed_hosts={bundle.allowed_hosts}"
             )
 
+        # v1.1.9：清单声明（样本字段 + 旁路标注文件）的 LFI 成功标记随目标落库，
+        # 由检测引擎透传到 LFI 检测器与中危审批后的探针（targets.lfi_markers）。
+        markers = bundle.all_lfi_markers()
         try:
             target = self.authorizer.submit_target(
                 username, bundle.origin, bundle.scope_paths(), {},
                 justification, allow_private,
                 auth_headers_a=auth_a, auth_headers_b=auth_b,
                 catalog_batch_id=batch_id,
+                lfi_markers=markers,
             )
         except AuthorizationError as exc:
             # 同一 origin 重复导入是常见误操作：给出批次号指向而不是干巴巴报错
@@ -128,6 +132,7 @@ class CatalogService:
             "scope_paths": bundle.scope_paths(),
             "identity_a": bool(auth_a),
             "identity_b": bool(auth_b),
+            "lfi_markers": list(target.lfi_markers),
             "justification": justification,
             "warnings": warnings,
             "summary": summary,

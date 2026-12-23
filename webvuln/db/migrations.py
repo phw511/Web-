@@ -25,10 +25,13 @@ v7（v1.1.8）：
     - `approvals.batch_id`：批量授权的每条记录都标所属批次——批量不能退化成
       "一条总记录"，否则抽查单条审批时看不到它对哪批生效；
     - `catalog_imports` 表：批次号、样本清单、allowed_hosts、来源哈希与审批留痕。
+v8（v1.1.9）：
+    - `targets.lfi_markers`：清单侧声明的 LFI 成功标记（样本字段或旁路标注文件
+      汇总，JSON 列表）。默认 `'[]'`，旧目标行为不变（回落通用特征表）。
 """
 import sqlite3
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def cols(c, t):
@@ -123,4 +126,6 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_user_time
 );
 CREATE INDEX IF NOT EXISTS idx_catalog_imports_target
   ON catalog_imports(target_id);""")
+    if v < 8:
+        add(c, "targets", "lfi_markers", "TEXT NOT NULL DEFAULT '[]'")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

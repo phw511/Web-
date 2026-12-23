@@ -18,13 +18,12 @@ from __future__ import annotations
 from webvuln.contracts.detector import BaseDetector
 from webvuln.contracts.verdict import (
     DIFF_THRESHOLD,
-    SQLI_FALSE_PAYLOAD,
-    SQLI_TRUE_PAYLOAD,
     SQLI_PAYLOAD_VARIANTS,
     DiffVerdict,
     differential_verdict,
     error_keyword_verdict,
     length_ratio,
+    sqli_boolean_pairs,
     timing_verdict,
 )
 from webvuln.detector.failures import PROBE_FAILURES
@@ -46,18 +45,28 @@ class SQLiDetector(BaseDetector):
         return gateway.send(spec)
 
     def _boolean_signal(self, gateway, base: HttpSpec, param: str) -> DiffVerdict:
-        """布尔型判定。差异不足阈值时不复验——省两次请求，结论不变。"""
-        true_body = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD).body
-        false_body = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD).body
-        if length_ratio(true_body, false_body) <= DIFF_THRESHOLD:
-            return DiffVerdict(False, "恒真/恒假响应长度差异未达阈值")
+        """布尔型判定：按取值类型排序的两种载荷形态依次尝试，命中即停。
 
-        replay_true = self._probe(gateway, base, param, SQLI_TRUE_PAYLOAD).body
-        replay_false = self._probe(gateway, base, param, SQLI_FALSE_PAYLOAD).body
-        return differential_verdict(
-            true_body, false_body, replay_true, replay_false,
-            label_a="恒真条件", label_b="恒假条件",
-        )
+        第一种形态长度差未达阈值（或复验不一致）时才发第二种形态的请求；
+        只有两种都不成立才判不命中。差异不足阈值时不复验——省两次请求。
+        """
+        last = DiffVerdict(False, "恒真/恒假响应长度差异未达阈值")
+        for true_payload, false_payload in sqli_boolean_pairs(
+                base.params.get(param, "")):
+            true_body = self._probe(gateway, base, param, true_payload).body
+            false_body = self._probe(gateway, base, param, false_payload).body
+            if length_ratio(true_body, false_body) <= DIFF_THRESHOLD:
+                continue
+
+            replay_true = self._probe(gateway, base, param, true_payload).body
+            replay_false = self._probe(gateway, base, param, false_payload).body
+            last = differential_verdict(
+                true_body, false_body, replay_true, replay_false,
+                label_a="恒真条件", label_b="恒假条件",
+            )
+            if last.matched:
+                return last
+        return last
 
     @staticmethod
     def _control_payload(payload: str) -> str:

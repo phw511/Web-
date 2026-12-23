@@ -218,6 +218,10 @@ class HttpSpec(BaseModel):
     params: dict[str, str] = Field(default_factory=dict)
     data: Optional[str] = None
     context: str = "probe"
+    # v1.1.9：清单声明的 LFI 成功标记（旁路标注/样本字段汇总）。只是进程内
+    # 判定元数据，传输层不发送；由检测引擎与 `_attack_base` 从目标透传，
+    # 使中危审批后的 LFI 探针与检测器用同一份标记。
+    lfi_markers: tuple[str, ...] = ()
 
 
 class ResponseSnapshot(BaseModel):
@@ -249,6 +253,9 @@ class TargetRegistration(BaseModel):
     # v1.1.8：由第三方公开清单批量导入的目标带批次号。扫描面改由清单样本
     # 决定（不再交给爬虫），审批也按批次一次完成——两者都靠这个字段回指。
     catalog_batch_id: str = ""
+    # v1.1.9：清单侧声明的 LFI 成功标记（样本 lfi_markers 或旁路标注文件汇总）。
+    # 与通用系统文件特征叠加使用，未声明时为空列表，行为退回通用特征表。
+    lfi_markers: list[str] = Field(default_factory=list)
 
     @property
     def has_dual_identity(self) -> bool:

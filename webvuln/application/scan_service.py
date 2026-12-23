@@ -569,7 +569,11 @@ def _attack_base(target: TargetRegistration, candidate: FindingCandidate) -> Htt
     params = dict(candidate.endpoint_params) if candidate.endpoint_params \
         else dict(target.base_params)
     url = candidate.endpoint or target.url
-    return HttpSpec(url=url, params=params)
+    # v1.1.9：清单声明的 LFI 标记随攻击请求元数据带入探针（不发送给目标），
+    # 中危审批路径从库里取回候选后仍能与检测器用同一份声明标记。
+    markers = tuple(str(m) for m in (getattr(target, "lfi_markers", None) or ())
+                    if str(m).strip())
+    return HttpSpec(url=url, params=params, lfi_markers=markers)
 
 
 def _as_candidate(cand) -> FindingCandidate:

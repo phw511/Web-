@@ -31,6 +31,7 @@ class Authorizer(ABC):
         self, username: str, url: str, scope_paths: list[str],
         base_params: dict, justification: str, allow_private: bool = False,
         catalog_batch_id: str = "",
+        lfi_markers: Optional[list[str]] = None,
     ) -> TargetRegistration: ...
 
     @abstractmethod

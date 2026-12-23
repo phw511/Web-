@@ -35,10 +35,17 @@ class DetectorEngine(DetectorEngineContract):
         异常记进 `self.faults`，由调用方写进证据链——扫描结果因此能区分
         "测过、没发现"与"没能测"。
         """
+        # v1.1.9：目标上由清单声明的 LFI 标记随探测请求元数据透传，
+        # 检测器与（审批后）攻击探针读同一份标记。
+        markers = tuple(str(m) for m in
+                        (getattr(target, "lfi_markers", None) or ())
+                        if str(m).strip())
         if endpoints:
-            specs = [ep.to_spec() for ep in endpoints]
+            specs = [ep.to_spec().model_copy(update={"lfi_markers": markers})
+                     for ep in endpoints]
         else:
-            specs = [HttpSpec(url=target.url, params=dict(target.base_params))]
+            specs = [HttpSpec(url=target.url, params=dict(target.base_params),
+                              lfi_markers=markers)]
         if target.auth_headers_a:
             specs = [spec.model_copy(update={
                 "headers": {**spec.headers, **target.auth_headers_a}
