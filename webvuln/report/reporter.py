@@ -102,6 +102,9 @@ class ReporterService(Reporter):
         metrics = {
             **_unmeasured(),
             **_distribution(state_counts, pending),
+            # v1.1.11（CR-01）：Agent 决策"不验证"的计数单列。这类结论落
+            # INCONCLUSIVE（证据不足），不混进 REJECTED（已排除）。
+            "agent_reject": self.conclusions.agent_reject_count(scan_id),
             "by_severity": severity_distribution(findings),
             "benchmark": None,
         }
@@ -128,6 +131,7 @@ class ReporterService(Reporter):
         metrics = {
             **_unmeasured(),
             **_distribution(counts, max(total_candidates - decided, 0)),
+            "agent_reject": self.conclusions.agent_reject_count(),
             "by_vuln_type": self.conclusions.by_vuln_type(),
             "by_severity": self.conclusions.by_severity(),
             "benchmark": None,
@@ -167,7 +171,8 @@ class ReporterService(Reporter):
             f"已确认={metrics.get('CONFIRMED', 0)} "
             f"疑似={metrics.get('SUSPECTED', 0)} "
             f"证据不足={metrics.get('INCONCLUSIVE', 0)} "
-            f"待定={metrics.get('PENDING', 0)}"
+            f"待定={metrics.get('PENDING', 0)} "
+            f"不验证(agent_reject)={metrics.get('agent_reject', 0)}"
         )
         benchmark = metrics.get("benchmark") or "-"
         ci = metrics.get("RECALL_CI")

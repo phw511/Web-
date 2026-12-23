@@ -142,7 +142,7 @@ bootstrap.py（组合根）：唯一知道"用哪个具体实现"的地方；Con
 
 | 测试文件 | 覆盖内容 | 用例数 |
 |---|---|---|
-| `test_contract_v115.py`（新） | LLM 四条款（max_tokens=1024、截断判不合规不重试、默认 3 次尝试 2s→4s、剩余<30s 不重试当场中止、调用留痕）；模型失败中止当前样本记 INCOMPLETE（不降级规则 Agent）；`reject` 决策不攻击且对外 NOT_CONFIRMED；预算全阶段计入/按扫描隔离/审批暂停与人工耗时；范围开关与未知类型报错；四态映射、Wilson/McNemar（可选 scipy 交叉校验）、三次重复聚合、per_sample/by_category/CI；4 类新增攻击函数（白名单每类 ≥2）与直接行为测试 | 26 |
+| `test_contract_v115.py`（新） | LLM 四条款（max_tokens=1024、截断判不合规不重试、默认 3 次尝试 2s→4s、剩余<30s 不重试当场中止、调用留痕）；模型失败中止当前样本记 INCOMPLETE（不降级规则 Agent）；`reject` 决策不攻击（v1.1.11 起对外 INCONCLUSIVE，见 CHANGES）；预算全阶段计入/按扫描隔离/审批暂停与人工耗时；范围开关与未知类型报错；四态映射、Wilson/McNemar（可选 scipy 交叉校验）、三次重复聚合、per_sample/by_category/CI；4 类新增攻击函数（白名单每类 ≥2）与直接行为测试 | 26 |
 | `test_budget.py` / `test_budget_isolation.py` | 请求上限改为全阶段计入与每样本独立；被拦请求不计入已用数 | 调整 2 条 |
 | `test_decision_cache.py` | 删除"降级规则 Agent"旧断言，改为 `DecisionIncompleteError`（model_failure / invalid_output / unexpected / no_function）且失败不缓存 | 调整 4 条 + 新增 2 条 |
 | `test_evaluation.py` | 类型不匹配按 v3.0 样本级矩阵：不计 FP，列入 `unmatched_confirmed` | 调整 1 条 |
@@ -273,7 +273,12 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.p
    - 四类（sqli/lfi/idor/config）白名单每类至少 2 个攻击函数（`sqli_boolean_probe` +
      `sqli_error_probe`、`lfi_traversal_probe` + `lfi_sensitive_file_probe`、`idor_read_probe` +
      `idor_access_probe`、`config_exposure_probe` + `config_directory_listing_probe`），
-     另有决策级 `reject`（不验证、不耗攻击请求、对外 NOT_CONFIRMED）；
+     另有决策级 `reject`（不验证、不耗攻击请求；v1.1.11 起结论落 INCONCLUSIVE/证据不足、
+     对外 INCONCLUSIVE，报告单列 `agent_reject`；签署仅限 CONFIRMED/REJECTED 且该候选有
+     攻击执行证据，无证据 400，见 `ADR-0015`）；
+   - 证据包离线独立校验（v1.1.11 / CR-02）：`python -m webvuln.cli evidence export --scan <id> --out <dir|zip>`
+     导出 7 条目自包含包（records 保持密文），`python -m webvuln.verify_bundle <path>` 仅依赖
+     标准库 + cryptography 离线核对（固定 JSON、退出码 0/1、五类篡改可区分错误码，见 `ADR-0014`）；
    - 离线靶场 `lab-eval` 是"5 类漏洞 × 5 参数"的回归基准（实测约 214 次 HTTP），
      在 `lab/runner.py` 中显式把请求上限放宽到 400，不适用正式样本的 50 次口径；
      正式口径的强制由 `test_budget.py`、`test_contract_v115.py` 与 `WEBVULN_VULN_SCOPE` 专项演示。

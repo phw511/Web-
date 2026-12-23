@@ -12,6 +12,7 @@
       <p v-if="metrics" class="metrics">
         结论：已确认={{ metrics.CONFIRMED }} 疑似={{ metrics.SUSPECTED }}
         证据不足={{ metrics.INCONCLUSIVE }} 待定={{ metrics.PENDING }}
+        不验证(agent_reject)={{ metrics.agent_reject ?? 0 }}
         <br />
         真值集口径：TP={{ shown(metrics.TP) }} FP={{ shown(metrics.FP) }}
         FN={{ shown(metrics.FN) }} TN={{ shown(metrics.TN) }}
@@ -58,13 +59,13 @@
           <td>{{ c.evidence_level }}</td>
           <td>{{ c.signed_by || '-' }}</td>
           <td>
-            <button v-if="canSign && !c.signed_by && ['CONFIRMED','REJECTED'].includes(c.state)"
+            <button v-if="canSign && !c.signed_by && ['CONFIRMED','REJECTED'].includes(c.state) && c.has_attack_evidence"
               @click="sign(c.id)">签署</button>
           </td>
         </tr>
       </table>
       <p v-if="!rows.length" class="hint">当前筛选条件下没有结论。</p>
-      <p class="hint">共 {{ rows.length }} / {{ conclusions.length }} 条。疑似与证据不足均不可签署（后端强制）。</p>
+      <p class="hint">共 {{ rows.length }} / {{ conclusions.length }} 条。仅 CONFIRMED/REJECTED 且执行过验证攻击的结论可签署（后端强制）；疑似、证据不足、未执行攻击验证的结论不显示签署按钮。</p>
 
       <div class="exports">
         导出：

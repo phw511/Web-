@@ -111,6 +111,18 @@ class ScanRepository:
             "SELECT 1 AS x FROM attack_runs WHERE decision_id=?", (decision_id,)
         ) is not None
 
+    def has_attack_evidence(self, candidate_id: str) -> bool:
+        """该候选是否存在至少一条攻击执行证据（v1.1.11 / CR-01 签署门槛）。
+
+        证据来源是 `attack_runs`：只有 AttackExecutor.execute() 真正调用了白名单
+        攻击函数并拿到结果，编排层才会 add_attack_run；reject 决策、挂起、模型失败、
+        人工否决都不会产生这一行。签署前用它确认"这条结论经过验证攻击"。
+        """
+        return self.db.one(
+            "SELECT 1 AS x FROM attack_runs r JOIN decisions d ON d.id=r.decision_id"
+            " WHERE d.candidate_id=? LIMIT 1", (candidate_id,)
+        ) is not None
+
     def pending_decisions(self) -> list[dict]:
         """待人工审批的中高危决策：未执行、且该候选还没有结论。
 
@@ -174,10 +186,18 @@ class ConclusionRepository:
         )
 
     def list(self, scan_id: Optional[str] = None) -> list[dict]:
-        """结论 + 候选字段的宽表；`scan_id` 为空时返回全部。"""
+        """结论 + 候选字段的宽表；`scan_id` 为空时返回全部。
+
+        `has_attack_evidence`（v1.1.11）：该候选是否执行过验证攻击（存在
+        attack_runs 记录）。前端据此决定是否显示「签署」按钮；后端在
+        ScanService.sign_conclusion 里仍会再校验一次（前端只是体验，不是门槛）。
+        """
         sql = (
             "SELECT con.*, c.vuln_type, c.endpoint, c.parameter, c.scan_id,"
-            "       c.detector, c.target_id, c.evidence_strength"
+            "       c.detector, c.target_id, c.evidence_strength,"
+            "       EXISTS(SELECT 1 FROM attack_runs ar"
+            "              JOIN decisions d ON d.id=ar.decision_id"
+            "              WHERE d.candidate_id=con.candidate_id) AS has_attack_evidence"
             " FROM conclusions con JOIN candidates c ON c.id=con.candidate_id"
         )
         if scan_id:
@@ -187,9 +207,27 @@ class ConclusionRepository:
             rows = self.db.query(sql + " ORDER BY con.created_at")
         # 严重度是类型派生值（带证据强度修正），随行返回，前端不必再自己
         # 维护一份映射（D6）
-        return [{**row, "severity": severity_of(row["vuln_type"],
-                                                row.get("evidence_strength")).value}
+        return [{**row,
+                 "has_attack_evidence": bool(row.get("has_attack_evidence")),
+                 "severity": severity_of(row["vuln_type"],
+                                         row.get("evidence_strength")).value}
                 for row in rows]
+
+    def agent_reject_count(self, scan_id: Optional[str] = None) -> int:
+        """agent_reject 计数（v1.1.11 / CR-01）：decided_by 以 `-reject` 结尾的
+        结论数，即 Agent 决策"不验证"（未执行攻击）的候选。报告单列，不混进
+        REJECTED/已排除。"""
+        if scan_id:
+            row = self.db.one(
+                "SELECT COUNT(*) AS n FROM conclusions con"
+                " JOIN candidates c ON c.id=con.candidate_id"
+                " WHERE c.scan_id=? AND con.decided_by LIKE '%-reject'", (scan_id,),
+            )
+        else:
+            row = self.db.one(
+                "SELECT COUNT(*) AS n FROM conclusions WHERE decided_by LIKE '%-reject'"
+            )
+        return int(row["n"]) if row else 0
 
     def state_counts(self, scan_id: Optional[str] = None) -> dict[str, int]:
         if scan_id:

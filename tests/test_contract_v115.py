@@ -5,7 +5,8 @@
 1. **LLM 四条款**：30s 超时、3 次尝试·2s→4s、1024 Token 上限与截断判不合规、
    剩余墙钟不足 30s 不重试当场中止、每次调用留痕；
 2. **失败语义**：模型失败中止当前样本并记 INCOMPLETE（不降级规则 Agent）；
-   `reject` 决策不执行攻击、对外 NOT_CONFIRMED；
+   `reject` 决策不执行攻击（v1.1.11 / CR-01 起结论落 INCONCLUSIVE，对外 INCONCLUSIVE，
+   不再落 REJECTED / NOT_CONFIRMED，见 `tests/test_reject_and_signing.py`）；
 3. **预算口径**：全阶段 HTTP 计数、按样本隔离、审批暂停/恢复与人工耗时；
 4. **范围开关**：`WEBVULN_VULN_SCOPE` 解析、未知类型报错、跳过范围外检测器、
    报告打印生效范围；
@@ -325,7 +326,13 @@ def test_model_failure_marks_sample_incomplete_and_aborts_remaining(tmp_path):
     assert all(p["external_status"] == "INCOMPLETE" for p in ev["per_sample"])
 
 
-def test_llm_reject_decision_skips_attack_and_maps_to_not_confirmed(tmp_path):
+def test_llm_reject_decision_skips_attack_and_maps_to_inconclusive(tmp_path):
+    """v1.1.11（CR-01）口径：reject 不验证 → INCONCLUSIVE（证据不足）。
+
+    原断言按 v1.1.5 旧语义写的是 REJECTED / NOT_CONFIRMED；CR-2026-002 CR-01
+    书面确认了 reject 归类口径（未走完关键验证步骤的记证据不足），本用例随
+    口径修正，断言改为：状态 INCONCLUSIVE、对外 INCONCLUSIVE、单列 agent_reject。
+    """
     site = SemanticSite({"q": "sql"}, base_url="http://vuln.example.com")
     llm = _RecordingLLM([json.dumps({
         "function_name": REJECT_FUNCTION,
@@ -337,31 +344,36 @@ def test_llm_reject_decision_skips_attack_and_maps_to_not_confirmed(tmp_path):
     result = c.pipeline.run_scan(reg.id, "sub1")
 
     assert result["candidates"] == 1
-    assert result["rejected"] == 1
+    assert result["rejected"] == 1 and result["agent_reject"] == 1
     assert result["auto_executed"] == 0 and result["pending_approval"] == 0
     assert result["status"] == "finished"
     assert all(r.context != "attack" for r in site.requests), "reject 不消耗攻击请求"
 
     con = c.db.one("SELECT * FROM conclusions")
-    assert con["state"] == CandidateState.REJECTED.value
+    assert con["state"] == CandidateState.INCONCLUSIVE.value
     assert con["decided_by"] == "agent:llm-reject"
+    assert c.db.one("SELECT COUNT(*) AS n FROM conclusions WHERE state='REJECTED'")["n"] == 0
     decision_ev = _payloads(c, result["scan_id"], "decision")[0]
     assert decision_ev["function_name"] == REJECT_FUNCTION
     assert _payloads(c, result["scan_id"], "llm_call"), "调用仍须留痕"
     assert c.evidence.verify_scan(result["scan_id"]) is True
 
     summary = c.reporter.summary(result["scan_id"])
-    assert summary["findings"][0]["external_status"] == "NOT_CONFIRMED"
+    assert summary["findings"][0]["external_status"] == "INCONCLUSIVE"
+    assert summary["metrics"]["agent_reject"] == 1
     rendered = c.reporter.render(result["scan_id"], "md")
     assert "对外状态" in rendered and "生效范围" in rendered
+    assert "不验证(agent_reject)=1" in rendered
 
-    # 对外四态：阳性真值样本、流程走完且明确未确认 → NOT_CONFIRMED → 记 FN
+    # 对外四态：阳性真值样本、未验证 → INCONCLUSIVE（证据不足）→ 不计 TP，记 FN；
+    # 不是 INCOMPLETE（流程走完了），也不是 NOT_CONFIRMED（没验证过不能算排除）
     c.evaluations.load_truth_entries([
         {"vuln_type": "sqli", "endpoint": "/", "parameter": "q", "is_vulnerable": True},
     ], "contract")
     ev = c.evaluations.evaluate(result["scan_id"], "contract")
-    assert ev["per_sample"][0]["external_status"] == "NOT_CONFIRMED"
+    assert ev["per_sample"][0]["external_status"] == "INCONCLUSIVE"
     assert ev["metrics"]["FN"] == 1 and ev["metrics"]["INCOMPLETE"] == 0
+    assert ev["metrics"]["INCONCLUSIVE_SAMPLES"] == 1
 
 
 def test_llm_success_scan_writes_decision_and_llm_call_evidence(tmp_path):

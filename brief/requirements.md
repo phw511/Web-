@@ -30,6 +30,7 @@
 | F8 | 结果可视化 | 表格 + 状态徽标 + 分布图（**图表为后续项，当前仅表格**） | `frontend/src/views/`、`sim/viz.py` |
 | F9 | 证据与报告 | 记录请求/响应/调用/审批；导出 JSON/MD/HTML | `evidence/store.py`、`report/reporter.py` |
 | F10 | 指标统计 | TP/FP/INCONCLUSIVE 可算；FN 无真值集时**如实为 null** | `reporter.py`、`eval/truth-set.md` |
+| F11 | 证据包离线校验（v1.1.11 / CR-02） | `evidence export --scan <id> --out <dir\|zip>` 产出自包含包（7 条目，records 保持密文）；`python -m webvuln.verify_bundle <path>` 仅依赖标准库 + cryptography、不读库不持私钥，输出固定 JSON 且退出码 0/1；五类篡改各自返回可区分错误码 | `evidence/bundle.py`、`verify_bundle.py`、`cli.py`、`test_evidence_bundle.py` |
 
 ## 3. 范围与反例
 
@@ -51,6 +52,16 @@
 | 中危 | 只读但影响面较大 | approver 人工确认 + 必填理由 | `lfi_traversal_probe` |
 | 高危 | 不可逆/破坏性 | signer 逐条确认 + 记录理由 | 当前无（元数据防线禁止自标低危） |
 
+**结论签署门槛（v1.1.11 / CR-2026-002 CR-01，书面确认口径）**：
+
+- 仅 `CONFIRMED` / `REJECTED` 可签署；`SUSPECTED` / `INCONCLUSIVE` / `INCOMPLETE` 不可签；
+- 且**该候选须存在至少一条攻击执行证据**（`attack_runs` 有记录，即真正执行过白名单验证攻击）。
+  无攻击证据的结论调用 `POST /api/conclusions/{id}/sign` 返回 400，前端不显示「签署」按钮；
+- Agent 的 `reject`（不验证）决策不执行攻击、不耗攻击请求，结论落 **INCONCLUSIVE（证据不足）**，
+  `decided_by=agent:<source>-reject`，对外映射 INCONCLUSIVE，报告中单列 `agent_reject` 计数；
+  **不再落 REJECTED（已排除）**——"没验过"不等于"验过不存在"（见 ADR-0015）；
+- REJECTED 自 v1.1.11 起无自动链路生产者，仅作为历史遗留状态存在（有攻击证据的可签，无证据不可签）。
+
 ## 5. 验收项 ↔ 测试用例对照矩阵
 
 | 验收项 | 判据 | 用例 |
@@ -65,6 +76,9 @@
 | 运行身份与 manifest | 每条证据带 app_version，manifest 逐条可查 | `test_evidence_manifest.py`（4 条） |
 | 可追溯 | 结论回溯到候选→决策→审批→攻击证据 | `test_state_machine.py::test_full_pipeline_low_risk` |
 | 复核闭环 | CONFIRMED/REJECTED 可签署，INCONCLUSIVE 不可 | `test_state_machine.py::test_sign_*` |
+| reject 语义（CR-01） | reject → INCONCLUSIVE 且不耗攻击请求；对外 INCONCLUSIVE；报告单列 `agent_reject` | `test_reject_and_signing.py::test_reject_yields_inconclusive_and_spends_no_attack_request`、`test_contract_v115.py::test_llm_reject_decision_skips_attack_and_maps_to_inconclusive` |
+| 签署门槛（CR-01） | 无 attack 证据的 REJECTED 签署返回 400；有 attack 证据的 REJECTED 可签；历史无证据 REJECTED 不可签；前端按 `has_attack_evidence` 隐藏按钮 | `test_reject_and_signing.py`（4 条） |
+| 证据包离线校验（CR-02） | 导出 7 条目、records 保持密文、SHA256SUMS 可核对；干净目录独立进程 `valid=true` 退出码 0；五类篡改退出码 1 且错误码可区分 | `test_evidence_bundle.py`（8 条）、`test_architecture.py::test_verify_bundle_is_standalone_stdlib_plus_cryptography` |
 | 可回滚 | 旧 tag 干净启动 + 证据恢复后 verify 通过 | 流程见 `release/rollback.md`（需 git 操作，未自动化） |
 
 ## 6. 非功能约束
@@ -94,3 +108,4 @@
 | 1.0.0 | **完成态交付**。① 分层重构：新增 `application`（`ScanService`/`EvaluationService`）与 `infrastructure`（`repositories`/`transport`），`container.py` 退化为门面，装配集中到 `bootstrap.py`；SQL 与装配各只一处，`test_architecture.py` 以 AST 守卫依赖方向。② 真值集闭环：内置离线靶场（标准库 HTTP 服务，源码级真值）+ `EvaluationService` 计算 TP/FP/FN/TN，实测 TP=5/FP=0/FN=0/TN=5（P=R=100%），FN/TN 不再是 `null`。③ 证据加密（AES-256-GCM 信封，DEK+KEK）与结论签名（Ed25519）端到端跑通。④ 前端统计页（零依赖内联 SVG）。⑤ `scripts/rollback.py` 一键回滚演练。⑥ 测试 35 → 73 条（16 文件），全绿。⑦ 修复 `truth_entries.exists` 列名冲突、`execute_approved` 传 dict 崩溃、IDOR/配置攻击函数漏注册 |
 | 1.0.2 | **结论正确性与真值可信度**（不加功能）。第二轮复核查出 4 类缺陷：① `config_probe` 判据含 `"="`，任何返回 200 的 HTML 页面都判 `matched=True`，进而被标成 `CONFIRMED`/`REPRODUCED`——改为按路径选文件特有特征短语；② 判定口径三处不一致（检测器 20%+复验、SQLi 攻击 20% 无复验、IDOR 15%）——载荷与判定统一到 `contracts/verdict.py`；③ 靶场按检测器载荷字面量分支，`TP=5/FP=0` 是同源自证——靶场改为真 SQLite 查询 / 真模板渲染 / 真 `normpath` 路径拼接，等价载荷同样命中；④ 锚点与链同库且删除即退回"首次运行"——锚点外置到证据目录之外并 Ed25519 签名。真值集 13 → 15 条（5 正 + 10 负），测试 106 → 164 条（27 文件）。详见 `docs/AUDIT-round2-2026-12-08.md`、`ADR-0012` |
 | 1.0.1 | **缺陷修复**（不加功能）。复核 v1.0.0 查出 6 个代码级缺陷并全部修复：① 并发写丢数据（8 线程 480 条只落 84）与证据链分叉（120 条只写 29 且 `verify()`=False）——`Database` 加 `RLock` + WAL，`append()` 整体持锁；② 默认 JWT 密钥可伪造 `role=admin` 令牌——Web 入口拒绝启动；③ 授权路径 `/api/../admin` 等 5 条可绕——解码到不动点并按段拒绝 `..`；④ SSRF 的 TOCTOU 与环境代理绕过——`send_pinned()` 钉住已校验 IP，默认 `trust_env=False`；⑤ SQLi 检测器把 `"mysql"` 当报错特征、布尔判定无对照——删裸产品名，布尔候选要求重放响应逐字节相同；⑥ 哈希链不防尾部截断——新增 `evidence_anchor` 表。真值集扩容到 13 条（5 正 + 8 负，新增"非定制负样本"与 `doc` 惰性参数），测试 73 → 106 条（23 文件）。详见 `docs/AUDIT-2026-12-08.md`、`ADR-0011` |
+| 1.1.11 | **CR-2026-002 书面确认口径落地**（v1.1.10 基线）。① CR-01：Agent reject（不验证）结论由 REJECTED 改为 INCONCLUSIVE（`decided_by=agent:<source>-reject`，对外 INCONCLUSIVE，报告单列 `agent_reject`）；签署门槛增加"该候选存在 attack_runs 执行证据"，无证据 400，前端按 `has_attack_evidence` 隐藏签署按钮。② CR-02：新增 `evidence export --scan <id> --out <dir\|zip>`（7 条目、records 保持密文、扫描级 Ed25519 锚点 + records_root）与独立校验器 `python -m webvuln.verify_bundle`（仅标准库 + cryptography，固定 JSON、退出码 0/1，五类篡改可区分错误码）。③ 文档：ADR-0014/0015、behavior.md §1/§2/§7/§7.1/§8/§9/§10、回执对照清单 §4。测试 479 → 493 passed（新增 `test_reject_and_signing.py` 4 条、`test_evidence_bundle.py` 8 条、`test_architecture.py` 2 条；`test_contract_v115.py` reject 用例随口径改写） |

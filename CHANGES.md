@@ -1,5 +1,66 @@
 # 变更清单
 
+## v1.1.11（2026-12-23）：CR-2026-002 落地——reject 归证据不足 + 签署须有攻击证据 + 证据包离线独立校验
+
+> 基准：v1.1.10（`a0f412e`）。按 A 组《CR-2026-002 需求变更申请单》两项必须变更落地
+> （CR-01 P0 / CR-02 P1），冻结数值（50 次请求 / 10 轮决策 / 300 秒 / LLM 四条款）不动。
+> 实测：`python -m pytest -q` → **493 passed, 1 skipped, 0 failed**（v1.1.10 为 479 passed：
+> 新增 `test_reject_and_signing.py` 4 条、`test_evidence_bundle.py` 8 条、`test_architecture.py` 2 条）；
+> `lab-eval --with-crypto` → TP=5 / FP=0 / FN=0 / TN=10、`expected_match=true`、
+> `evidence_records=33`、33/33 加密且验签通过；干净 venv（仅装 `cryptography`）校验真实
+> PRAC-003 扫描证据包 → 退出码 0、`valid=true`（详见 `docs/COMPLETION.md` §8）。
+
+### 一、CR-01：LLM reject 结论语义修正 + 签署门槛
+
+- `application/scan_service.py`：`reject`（不验证）分支结论由 `REJECTED` 改为
+  `INCONCLUSIVE`（证据不足），`decided_by="agent:<source>-reject"` 不变，对外映射
+  `INCONCLUSIVE`；不执行攻击、不耗攻击请求、不写 attack 证据。不再有 `REJECTED` 自动生产者。
+- 返回值/计数：`run_scan` 结果新增 `agent_reject`（reject 候选数），`rejected` 保留为兼容别名；
+  `report/reporter.py`：`summary.metrics` 与 `metrics_global` 新增 `agent_reject`
+  （`decided_by LIKE '%-reject'` 的结论数），报告指标行打印 `不验证(agent_reject)=N`。
+- 签署门槛：`sign_conclusion` 在状态校验（仅 CONFIRMED/REJECTED）之后，要求
+  `ScanRepository.has_attack_evidence(candidate_id)`——`attack_runs` 经 `decisions.candidate_id`
+  关联到该候选存在记录；否则 `AuthorizationError` → API **400**。历史遗留的无证据
+  `REJECTED` 同样拒签；有攻击证据的历史 `REJECTED` 可正常签署。
+- `infrastructure/repositories.py`：新增 `ScanRepository.has_attack_evidence`、
+  `ConclusionRepository.agent_reject_count`；`ConclusionRepository.list` 每行返回
+  `has_attack_evidence`（EXISTS 子查询）。
+- `frontend/src/views/Scans.vue`：签署按钮条件增加 `c.has_attack_evidence`；提示文案同步；
+  指标行显示 `不验证(agent_reject)`。
+- 测试：新增 `tests/test_reject_and_signing.py`（4 条）；`tests/test_contract_v115.py` 的
+  reject 用例按书面口径改写为 `test_llm_reject_decision_skips_attack_and_maps_to_inconclusive`
+  （仍断言不耗攻击请求/留痕/对外状态，并新增 `agent_reject=1`、无 REJECTED 行、INCONCLUSIVE
+  映射断言——属口径修正，非放松断言）。
+- 文档：`brief/requirements.md` §2（新增 F11）/§4（签署门槛）/§5/§7、`design/spec/behavior.md`
+  §1/§2/§7/§7.1/§8/§9、`review/对照承诺落实清单-v1.1.5-2026-12-19.md` §4、`ADR-0015`。
+- 口径说明：四态分布（REJECTED→0、INCONCLUSIVE↑）属语义修正，不是检出能力回退；
+  TP/FP/FN/TN 与完成率不变。
+
+### 二、CR-02：自包含证据包导出 + 离线独立校验
+
+- 新增 `webvuln/evidence/bundle.py`：`export_scan_bundle(store, signer, scan_id, out, ...)`
+  - 导出 7 条目：`records.jsonl`（该扫描记录、链顺序、**保持密文**）、`evidence.anchor.json`
+    （导出时由平台 Ed25519 私钥签名的扫描级锚点：scan_id / chain_path / first_hash /
+    head_hash / record_count / records_root / updated_at + signature）、`public_key.b64`、
+    `manifest.json`、`evaluation-ref.json`、`SHA256SUMS`、`README.txt`；
+  - `records_root = sha256(逐条 hash + "\n")` 同时钉住记录集合、顺序与链头；私钥/主密钥不入包；
+    只读导出（不改链、不写库）；`--out *.zip` 打 zip。
+- `webvuln/evidence/store.py`：新增 `export_raw_lines(scan_id)`（按链顺序返回原始 JSON 行）。
+- 新增顶层 `webvuln/verify_bundle.py`：`python -m webvuln.verify_bundle <dir|zip>`（或单文件运行），
+  仅依赖标准库 + `cryptography`，不 import webvuln 任何层、不读库/配置/私钥、不启 FastAPI；
+  固定输出 `{valid, head_hash, record_count, anchor_ok, anchor_signature_ok, errors[]}`，退出码 0/1。
+  五类篡改可区分错误码：改 payload `RECORD_HASH_MISMATCH`、尾部截断 `ANCHOR_COUNT_MISMATCH`、
+  同长度替换/换序 `ANCHOR_RECORDS_ROOT_MISMATCH`、替换锚点 `ANCHOR_SCAN_MISMATCH`、
+  换私钥重签锚点 `ANCHOR_SIGNATURE_INVALID`；另有 `FILE_HASH_MISMATCH`/`BUNDLE_INCOMPLETE`/
+  `ANCHOR_UNSIGNED`/`PUBLIC_KEY_INVALID`/`RECORD_JSON_INVALID`/`BUNDLE_PARSE_ERROR`。
+- `webvuln/cli.py`：新增 `evidence export --scan <id> --out <dir|zip>`。
+- 测试：新增 `tests/test_evidence_bundle.py`（8 条：目录/zip 正常包、五类篡改（篡改后重算
+  SHA256SUMS 证明不靠文件摘要）、CLI 导出 → 干净目录校验）；`tests/test_architecture.py`
+  新增离线校验器白名单（仅标准库 + cryptography，不得 import webvuln）与 bundle 不触网守卫。
+- 文档：`ADR-0014`、`design/spec/behavior.md` §10、`brief/requirements.md` §2 F11/§5/§7、
+  `docs/COMPLETION.md` §8。
+- 版本号：`webvuln/__init__.py` 与 `Settings.app_version` 1.1.8 → **1.1.11**。
+
 ## v1.1.10（2026-12-23）：OR 语境 SQLi 载荷 / IDOR 不假设编号从 1 开始 / LFI 受限正文与标注提示
 
 > 基准：v1.1.9。针对三项反馈做离线修正：SQLi 布尔载荷改 OR 语境并在无差异时补做 UNION

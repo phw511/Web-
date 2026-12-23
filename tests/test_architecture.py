@@ -10,11 +10,18 @@
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1] / "webvuln"
+
+# v1.1.11（CR-2026-002 CR-02）：离线独立校验器白名单。
+# `webvuln/verify_bundle.py` 是交给第三方脱离平台运行的只读工具：
+# 只允许 标准库 + cryptography，**不得** import webvuln 的任何其它模块
+# （不读 SQLite、不读配置/环境变量、不读签名私钥、不启动 FastAPI）。
+VERIFY_BUNDLE_ALLOWED_THIRD_PARTY = {"cryptography"}
 
 # 层 → 禁止 import 的模块前缀（顶层 import 生效）
 FORBIDDEN = {
@@ -111,3 +118,32 @@ def test_composition_root_is_the_only_place_that_knows_implementations():
     assert "build_components" in container
     assert "RequestsTransport(" not in container
     assert "SQLiDetector(" not in container
+
+
+# --------------------------------------------------------------- v1.1.11（CR-02）白名单
+def test_verify_bundle_is_standalone_stdlib_plus_cryptography():
+    """离线校验器白名单：标准库 + cryptography，且不依赖平台任何其它模块。
+
+    违反这条，第三方在"只有导出包与依赖"的干净环境里就跑不起来（或者等于把
+    数据库/私钥又带回了校验路径）。
+    """
+    modules = _top_level_imports(ROOT / "verify_bundle.py")
+    assert modules, "verify_bundle.py 应至少 import 标准库"
+    outsiders = [
+        m for m in modules
+        if m.split(".")[0] not in sys.stdlib_module_names
+        and m.split(".")[0] not in VERIFY_BUNDLE_ALLOWED_THIRD_PARTY
+    ]
+    assert not outsiders, f"verify_bundle 只允许标准库 + cryptography，发现: {outsiders}"
+    internal = [m for m in modules if m.startswith("webvuln")]
+    assert not internal, f"verify_bundle 不得依赖平台其它模块: {internal}"
+
+
+def test_evidence_bundle_module_does_not_touch_network_or_web():
+    """证据包导出模块只做文件/签名打包，不得引入网络或 Web 层。"""
+    modules = _top_level_imports(ROOT / "evidence" / "bundle.py")
+    banned = ("requests", "urllib", "socket", "fastapi", "webvuln.web",
+              "webvuln.container", "webvuln.bootstrap")
+    offenders = [m for m in modules
+                 if any(m == b or m.startswith(b + ".") for b in banned)]
+    assert not offenders, f"evidence/bundle.py 越界依赖: {offenders}"

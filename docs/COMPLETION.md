@@ -1,7 +1,7 @@
 # 六项交付完成情况对照
 
 > 对应课程"完成情况"勾选项（共 6 项）。本表只写**仓库里真实存在**的文件与**实测**结果。
-> 最后核对时间：2026-12-08　版本：**1.0.2**
+> 最后核对时间：2026-12-23　版本：**1.1.11**
 
 ## 总览
 
@@ -9,16 +9,16 @@
 |---|---|---|---|
 | 1 | 需求 | 完成 | `brief/requirements.md` |
 | 2 | 规约 | 完成 | `design/spec/contracts.md`、`data-model.md`、`behavior.md` |
-| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0012` |
+| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0015` |
 | 4 | 项目级 Harness | 完成 | `AGENTS.md`、`CONTRIBUTING.md`、`docs/conventions/*`、`tests/test_architecture.py` |
 | 5 | Global / Plan / Tasks | 完成 | `global.md`、`plan.md`、`tasks/T-01…T-12` |
-| 6 | 可执行/验证的部分代码 + 评测证据 | 完成 | `webvuln/`、`tests/`（164 passed）、`eval/evidence-1.0.2.md` |
+| 6 | 可执行/验证的部分代码 + 评测证据 | 完成 | `webvuln/`、`tests/`（493 passed）、`eval/evidence-1.0.2.md`、本文 §8 |
 
 ## 1. 需求
 
 | 内容 | 位置 |
 |---|---|
-| 功能需求 F1–F10（含验收口径） | `brief/requirements.md` §2 |
+| 功能需求 F1–F11（含验收口径） | `brief/requirements.md` §2 |
 | 范围与反例（做什么 / 不做什么） | `brief/requirements.md` §3 |
 | 验收项 ↔ 测试用例对照矩阵 | `brief/requirements.md` §5 |
 | 授权分级（低/中/高危放行方式） | `brief/requirements.md` §4、`design/spec/behavior.md` §3 |
@@ -122,3 +122,71 @@ $ python scripts/rollback.py drill
 > （`config_probe` 把 `"="` 当敏感文件特征，任何 200 的 HTML 页面都被判"已复现"）。
 > 另修了判定口径三处不一致、靶场循环论证、锚点与链同库。这些同样不属于"环境缺失"。
 > 详见 `docs/AUDIT-round2-2026-12-08.md`。
+
+## 8. v1.1.11（CR-2026-002）落地记录与干净环境复现（2026-12-23，Windows 11 + Python 3.10.10）
+
+### 8.1 CR-01 reject 语义与签署门槛
+
+- reject（不验证）结论落 `INCONCLUSIVE`（`decided_by=agent:<source>-reject`，对外 INCONCLUSIVE），
+  不执行攻击、不耗攻击请求，报告/返回单列 `agent_reject`；
+- 签署门槛：仅 CONFIRMED/REJECTED **且**该候选存在攻击执行证据（`attack_runs`）才可签，
+  否则 `POST /api/conclusions/{id}/sign` → 400；前端按 `has_attack_evidence` 隐藏按钮；
+- **口径说明**：四态分布变化（REJECTED 计数归零、INCONCLUSIVE 上升）源于语义修正，
+  不是检出能力变化——REJECTED 与 INCONCLUSIVE 对外都不是 CONFIRMED，TP/FP/FN/TN 与
+  完成率均不变（见 `ADR-0015`）。
+
+### 8.2 CR-02 证据包离线校验：干净环境三步复现（按包内 README.txt）
+
+环境：新建空目录 `tmp_cleanroom_v1111\`，复制单文件校验器 `webvuln\verify_bundle.py`；
+`python -m venv .venv` + `pip install cryptography`（pip list：仅 `cryptography 51.0.1` /
+`cffi` / `pycparser` / `typing_extensions` 等传递依赖，无 fastapi/requests/pydantic/数据库驱动），
+**无 WEBVULN_* 环境变量、无 SQLite、无签名私钥**。
+
+```text
+# 第 1 步：平台侧导出（真实活库 data\app.db + 真实 .env 密钥）
+$ python -m webvuln.cli evidence export --scan scan-dabefc0f57bb --out evidence-bundles\PRAC-003-scan-dabefc0f57bb
+  scan_id = scan-dabefc0f57bb   kind = dir   record_count = 8   encrypted_records = 8
+  first_hash = 40595309d39951189ec390378d8c20cdabad9e931539d61af2588225b264a424
+  head_hash  = 667f69c7d666876ebb6214dcd2ffdae8249ad52b8c883ba17f94ebaf0c2c408c
+  records_root = 3e978a6c6ff2d90fa3356198cf62eb7d0a501fab4c75bbeab034e7de9ef4cca9
+  anchor_signature_key_id = signing-v1   files = 7 条（records.jsonl / evidence.anchor.json / public_key.b64 /
+  manifest.json / evaluation-ref.json / SHA256SUMS / README.txt）
+
+# 第 2 步：干净目录 + 仅装 cryptography 的 venv，按 README 运行（cwd=tmp_cleanroom_v1111，无 PYTHONPATH）
+$ .venv\Scripts\python.exe verify_bundle.py evidence-bundles\PRAC-003-scan-dabefc0f57bb
+{
+  "valid": true,
+  "head_hash": "667f69c7d666876ebb6214dcd2ffdae8249ad52b8c883ba17f94ebaf0c2c408c",
+  "record_count": 8,
+  "anchor_ok": true,
+  "anchor_signature_ok": true,
+  "errors": []
+}
+EXIT=0
+
+# 第 3 步：SHA256SUMS 核对（PowerShell Get-FileHash，6/6 OK）
+OK  e4a5d63ffb73  records.jsonl        OK  5865039a1b03  evidence.anchor.json
+OK  6f790d58acb1  public_key.b64       OK  a7388b2bb538  manifest.json
+OK  ad9c0ac7f7bd  evaluation-ref.json  OK  eb0018a180e1  README.txt
+```
+
+- 密文边界：`records.jsonl` 的 8 条记录 `payload={}` 且均带 `payload_ciphertext`
+  （保持密文，主密钥与私钥不入包）——第三方可验证完整性/顺序/未截断/未替换/锚点签名，
+  内容语义不可读；语义复核需回平台以主密钥解密后进行。
+- 五类篡改与错误码（`tests/test_evidence_bundle.py`，篡改后均重算 SHA256SUMS）：改 payload →
+  `RECORD_HASH_MISMATCH`；尾部截断 → `ANCHOR_COUNT_MISMATCH`；同长度替换 → `ANCHOR_RECORDS_ROOT_MISMATCH`；
+  替换锚点 → `ANCHOR_SCAN_MISMATCH`；换私钥重签锚点 → `ANCHOR_SIGNATURE_INVALID`；均退出码 1。
+- 已知边界（如实记录）：尚未实现可信公钥指纹固定的 `--expect-key`；随包公钥的可信根依赖
+  封存时与平台公布值一致（见 `ADR-0014` §2/§4）。
+
+### 8.3 验收实测（V1–V4）
+
+```text
+$ python -m pytest -q
+493 passed, 1 skipped, 1 warning in 52.20s          # 基线 v1.1.10 为 479 passed
+$ python -m pytest tests/test_reject_and_signing.py -q   → 4 passed
+$ python -m pytest tests/test_evidence_bundle.py -q      → 8 passed
+$ python -m webvuln.cli lab-eval --out <new-dir> --with-crypto
+expected_match=true  TP=5 FP=0 FN=0 TN=10  evidence_records=33  encrypted=33
+signatures_valid=true  evidence_verified=true
+```

@@ -15,8 +15,15 @@ v1.1.5（跨组对照冻结项）：
 - 模型失败（服务不可用/额度不足/输出不合规/剩余时间不足）→ 中止当前轮并落
   `INCOMPLETE` 结论，**不降级为规则 Agent 计入主对照**；
 - 每次模型调用/缓存命中写 `llm_call` 证据（含 Token、耗时）；
-- Agent 的"不验证（reject）"决策不执行攻击、结论落 REJECTED（对外 NOT_CONFIRMED）；
+- Agent 的"不验证（reject）"决策不执行攻击、结论落 INCONCLUSIVE（v1.1.11
+  起，见 CR-2026-002 CR-01），decided_by 记 `agent:<source>-reject`，对外映射
+  INCONCLUSIVE（证据不足）；不再写 REJECTED（已排除）——"没验过"不是"验过没有"；
 - 人工审批期间暂停墙钟计时并单列人工耗时（决策 → 审批时间戳）。
+
+v1.1.11（CR-2026-002）：
+- 签署门槛：仅 CONFIRMED/REJECTED 且该候选存在至少一条 attack 执行证据
+  （attack_runs 行，由 AttackExecutor 执行后写入）才允许签署；无攻击证据的
+  结论（含历史遗留的无证据 REJECTED、reject 决策产生的 INCONCLUSIVE）一律拒签。
 """
 from __future__ import annotations
 
@@ -105,7 +112,7 @@ class ScanService:
 
         candidates_count = 0
         detector_faults: list = []      # 检测器自身异常（健康项 4.3），随结果返回
-        executed = pending = suspended = incomplete = rejected = 0
+        executed = pending = suspended = incomplete = agent_reject = 0
         incomplete_error: DecisionIncompleteError | None = None
         discovered: list = []
         token = current_scan_id.set(scan_id)
@@ -223,15 +230,17 @@ class ScanService:
                 self._ensure_round_accounted(scan_id, rounds_before)
 
                 if decision.function_name == REJECT_FUNCTION:
-                    # "不验证"决策：不执行攻击、不占攻击请求；结论落 REJECTED
+                    # "不验证"决策：不执行攻击、不占攻击请求。CR-01（v1.1.11）：
+                    # 结论落 INCONCLUSIVE（证据不足）而不是 REJECTED——"Agent 看了一眼
+                    # 决定不测"不等于"经过验证攻击确认不存在"，后者才配叫已排除。
                     self.scans.add_decision(decision, "none")
                     self.evidence.append(scan_id, "decision", decision.model_dump())
                     self._conclude(
-                        cand, CandidateState.REJECTED, EvidenceLevel.OBSERVED,
+                        cand, CandidateState.INCONCLUSIVE, EvidenceLevel.OBSERVED,
                         decided_by="agent:" + decision.decision_source + "-reject",
                         note=decision.reason,
                     )
-                    rejected += 1
+                    agent_reject += 1
                     continue
 
                 meta = self.registry.get(decision.function_name).meta
@@ -275,7 +284,7 @@ class ScanService:
                 scan_id, candidates_count, executed, pending, suspended,
                 str(exc), STATUS_STOPPED_BUDGET,
                 detector_faults=len(detector_faults),
-                incomplete=incomplete, rejected=rejected,
+                incomplete=incomplete, agent_reject=agent_reject,
             )
         except Exception as exc:
             self._drain_llm_traces(scan_id)
@@ -293,13 +302,13 @@ class ScanService:
             return self._result(scan_id, candidates_count, executed, pending,
                                 suspended, "", STATUS_INCOMPLETE,
                                 detector_faults=len(detector_faults),
-                                incomplete=incomplete, rejected=rejected)
+                                incomplete=incomplete, agent_reject=agent_reject)
 
         self.scans.set_status(scan_id, STATUS_FINISHED)
         return self._result(scan_id, candidates_count, executed, pending,
                             suspended, "", STATUS_FINISHED,
                             detector_faults=len(detector_faults),
-                            incomplete=incomplete, rejected=rejected)
+                            incomplete=incomplete, agent_reject=agent_reject)
 
     # -------------------------------------------------------- 人工审批后续跑（中高危）
     def execute_approved(self, actor: str, decision_id: str, action: str,
@@ -375,6 +384,15 @@ class ScanService:
             raise AuthorizationError(
                 "仅 CONFIRMED/REJECTED 结论可签署"
                 "（SUSPECTED/INCONCLUSIVE/INCOMPLETE 不签署，计划书 5.3）"
+            )
+        # CR-01（v1.1.11）：签署还要求该候选真的执行过验证攻击（attack_runs 有记录）。
+        # 没有攻击执行证据的结论——reject 决策落下的 INCONCLUSIVE、或历史遗留的
+        # 无证据 REJECTED——都不该由 signer 背书；签名意味着"复核后确认这个结论"，
+        # 签一个从未跑过验证的结论等于给"没查清"盖章。
+        if not self.scans.has_attack_evidence(row["candidate_id"]):
+            raise AuthorizationError(
+                "该结论没有攻击执行证据，不允许签署"
+                "（未经验证攻击的结论只能记证据不足，CR-01 签署门槛）"
             )
         signed_at = now_iso()
         signature = key_id = payload_hash = ""
@@ -466,7 +484,7 @@ class ScanService:
     def _result(scan_id: str, candidates: int, executed: int, pending: int,
                 suspended: int, stopped: str, status: str,
                 detector_faults: int = 0, incomplete: int = 0,
-                rejected: int = 0) -> dict:
+                agent_reject: int = 0) -> dict:
         return {
             "scan_id": scan_id,
             "candidates": candidates,
@@ -475,7 +493,10 @@ class ScanService:
             "pending_approval": pending,
             "suspended": suspended,
             "incomplete": incomplete,
-            "rejected": rejected,
+            # CR-01（v1.1.11）：reject 决策（不验证）的计数单列。这类结论落
+            # INCONCLUSIVE，不进入 REJECTED；`rejected` 为兼容旧调用方保留的别名。
+            "agent_reject": agent_reject,
+            "rejected": agent_reject,
             "budget_stopped": stopped,      # 未触发时为空串，调用方无需做 key 判断
             "status": status,
         }

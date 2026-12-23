@@ -221,6 +221,22 @@ class FileEvidenceStore(EvidenceStore):
     def for_scan(self, scan_id: str) -> list[EvidenceRecord]:
         return [r for r in self._iter_records(True) if r.scan_id == scan_id]
 
+    # ---- 导出（v1.1.11 / CR-02）：单次扫描的原始记录行 ----
+    def export_raw_lines(self, scan_id: str) -> list[str]:
+        """按链顺序返回某次扫描的原始 JSON 行（不解密、不改写、不落明文）。
+
+        证据包导出用它：records.jsonl 与磁盘上的链逐字节同形，密文记录保持密文。
+        """
+        lines: list[str] = []
+        if not self.chain_path.exists():
+            return lines
+        with self._lock, open(self.chain_path, encoding="utf-8") as handle:
+            for line in handle:
+                stripped = line.strip()
+                if stripped and json.loads(stripped).get("scan_id") == scan_id:
+                    lines.append(stripped)
+        return lines
+
     # ---- 校验 ----
     def verify(self) -> bool:
         """重放全链：前驱哈希必须等于上一条的哈希，重算哈希一致，且与锚点吻合。

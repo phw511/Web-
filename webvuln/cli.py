@@ -12,6 +12,8 @@
   python -m webvuln.cli sim-demo --out ./sim_out                 # 离线模拟，不触网
   python -m webvuln.cli report --scan scan-xxx --format md
   python -m webvuln.cli verify-evidence
+  python -m webvuln.cli evidence export --scan scan-xxx --out ./bundle      # v1.1.11 证据包
+  python -m webvuln.verify_bundle ./bundle                                 # 离线独立校验（不读库/不持私钥）
 """
 from __future__ import annotations
 
@@ -99,6 +101,15 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--format", default="md", choices=["json", "md", "html"])
 
     sub.add_parser("verify-evidence")
+
+    # v1.1.11（CR-2026-002 CR-02）：单次扫描的自包含证据包导出
+    evidence = sub.add_parser("evidence", help="证据包操作（v1.1.11）")
+    evidence_sub = evidence.add_subparsers(dest="evidence_cmd", required=True)
+    evidence_export = evidence_sub.add_parser(
+        "export", help="导出单次扫描的自包含证据包（目录，或以 .zip 结尾的压缩包）")
+    evidence_export.add_argument("--scan", required=True, help="扫描号 scan-xxx")
+    evidence_export.add_argument("--out", required=True,
+                                 help="输出目录；以 .zip 结尾则打成 zip 包")
 
     truth_load = sub.add_parser("truth-load", help="导入真值集")
     truth_load.add_argument("--file", required=True)
@@ -220,6 +231,24 @@ def _cmd_verify_evidence(args, container: Container) -> None:
     print(json.dumps(container.evidence.manifest(), ensure_ascii=False, indent=2))
 
 
+def _cmd_evidence(args, container: Container) -> None:
+    """v1.1.11（CR-02）：evidence export —— 单次扫描的自包含证据包。"""
+    if args.evidence_cmd != "export":
+        raise SystemExit(f"未知 evidence 子命令: {args.evidence_cmd}")
+    from webvuln.evidence.bundle import export_scan_bundle
+
+    evaluation = None
+    if container.evaluations is not None:
+        evaluation = container.evaluations.latest_run(args.scan)
+    result = export_scan_bundle(
+        container.evidence, container.signer, args.scan, args.out,
+        public_key_b64=container.settings.signing_public_key,
+        evaluation=evaluation,
+        app_version=container.settings.app_version,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def _cmd_truth_load(args, container: Container) -> None:
     benchmark = args.benchmark or "lab"
     count = container.evaluations.load_truth_file(args.file, benchmark)
@@ -290,6 +319,7 @@ _HANDLERS = {
     "replay": _cmd_replay,
     "report": _cmd_report,
     "verify-evidence": _cmd_verify_evidence,
+    "evidence": _cmd_evidence,
     "truth-load": _cmd_truth_load,
     "truth-eval": _cmd_truth_eval,
     "lab-eval": _cmd_lab_eval,
