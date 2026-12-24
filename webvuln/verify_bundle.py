@@ -42,12 +42,15 @@ REQUIRED_FILES = (
 )
 SUMMED_FILES = (
     "records.jsonl", "evidence.anchor.json", "public_key.b64",
-    "manifest.json", "evaluation-ref.json", "README.txt",
+    "manifest.json", "evaluation-ref.json", "README.txt", "backlog.json",
 )
 ANCHOR_FIELDS = (
     "scan_id", "chain_path", "first_hash", "head_hash",
     "record_count", "records_root", "updated_at",
 )
+# v1.1.13：独立交接包（bundle_type=handoff）的锚点额外签署明文快照摘要；
+# 单扫描包的字段集合与校验口径保持不变（既有包仍逐字通过）。
+HANDOFF_ANCHOR_FIELDS = ANCHOR_FIELDS + ("backlog_sha256",)
 EMPTY_FIELDS = (
     "app_version", "payload_ciphertext", "payload_nonce",
     "wrapped_key", "wrapped_key_nonce", "encryption_key_id",
@@ -84,7 +87,7 @@ def _load_files(path: Path) -> tuple[dict, list]:
     files: dict[str, bytes] = {}
     errors: list[dict] = []
     if path.is_dir():
-        for name in REQUIRED_FILES + ("evaluation-ref.json", "README.txt"):
+        for name in REQUIRED_FILES + ("evaluation-ref.json", "README.txt", "backlog.json"):
             target = path / name
             if target.is_file():
                 files[name] = target.read_bytes()
@@ -199,6 +202,21 @@ def verify_bundle_path(path: str | Path) -> dict:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         errors.append(_err("BUNDLE_PARSE_ERROR", f"manifest.json 解析失败：{type(exc).__name__}"))
 
+    # v1.1.13：交接包（handoff）需要额外文件与扩展锚点字段；单扫描包口径不变
+    is_handoff = bool(
+        manifest.get("bundle_type") == "handoff"
+        or "backlog.json" in files
+        or (manifest.get("anchor") or {}).get("scope") == "handoff"
+    )
+    backlog_sha = None
+    if is_handoff:
+        backlog_bytes = files.get("backlog.json")
+        if backlog_bytes is None:
+            errors.append(_err("BUNDLE_INCOMPLETE", "缺少必需文件：backlog.json"))
+        else:
+            backlog_sha = hashlib.sha256(backlog_bytes).hexdigest()
+    anchor_fields = HANDOFF_ANCHOR_FIELDS if is_handoff else ANCHOR_FIELDS
+
     # ---- 3) records.jsonl：逐条重算哈希 ----
     record_hashes: list[str] = []
     records_ok = True
@@ -258,7 +276,7 @@ def verify_bundle_path(path: str | Path) -> dict:
     signature_ok = False
     binding_errors: list[dict] = []
     if anchor is not None:
-        payload = {field: anchor.get(field) for field in ANCHOR_FIELDS}
+        payload = {field: anchor.get(field) for field in anchor_fields}
         digest = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
         if not anchor.get("signature"):
             errors.append(_err("ANCHOR_UNSIGNED", "evidence.anchor.json 缺少 signature 字段"))
@@ -302,6 +320,13 @@ def verify_bundle_path(path: str | Path) -> dict:
                     "ANCHOR_FIRST_HASH_MISMATCH",
                     f"首条记录哈希 {first_hash[:16]}… 与锚点 first_hash="
                     f"{str(anchor.get('first_hash'))[:16]}… 不符",
+                ))
+            if backlog_sha is not None and anchor.get("backlog_sha256") != backlog_sha:
+                binding_errors.append(_err(
+                    "BACKLOG_HASH_MISMATCH",
+                    f"backlog.json 摘要 {backlog_sha[:16]}… 与锚点 backlog_sha256="
+                    f"{str(anchor.get('backlog_sha256'))[:16]}… 不符：交接清单被改动"
+                    "（增删待办 / 改角色 / 改下一步动作）",
                 ))
     errors.extend(binding_errors)
 

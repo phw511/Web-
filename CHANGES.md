@@ -1,5 +1,41 @@
 # 变更清单
 
+## v1.1.13（2026-12-24）：中断扫描续跑 + 交接清单四类覆盖 + 独立交接包 + 预算状态持久化
+
+> 基准：v1.1.12。设计依据 `design/adr/ADR-0017-resume-handoff-bundle-and-budget-persistence.md`。
+> 实测：`python -m pytest -q` → **514 passed, 1 skipped**（v1.1.12 为 501 passed；新增
+> `test_resume_and_handoff_bundle.py` 11 条 + `test_budget_persistence.py` 2 条）；
+> `sim-demo` 离线闭环 exit=0；前端 `npm run build` 通过（详见 `docs/COMPLETION.md` §10）。
+
+- 迁移 v10（`db/migrations.py`、`db/database.py`）：`scans.parent_scan_id` + 索引 `idx_scans_parent`
+  （索引只在迁移中建）；新表 `budget_state`。
+- 交接清单（`application/handoff_service.py`）：`snapshot()/seal()` 的 backlog 由两类扩为四类
+  `pending_targets / pending_decisions / interrupted_scans / approved_unexecuted`，每条附结构化
+  `next_action{action,role,http,cli,web}`；`pending_count` 为四类之和，`handoff_digest` 对四类取摘要。
+- 续跑（`application/scan_service.py`）：`resume_scan(parent_scan_id, username, sample_ids=None)`
+  新建子扫描，按候选签名遍历祖先链对账——已执行不重发、已批准沿用原审批执行、待审批/已否决/已结论
+  跳过不复制审批单、其余正常处理；写 `scan_start.parent_scan_id` 与 `resume_plan` 证据；
+  同父只允许续跑一次；`run_scan` 在中断/有 pending/续跑结束时自动 seal 交接证据。
+- 入口：`POST /api/scans/{scan_id}/resume`（201，submitter/admin）、CLI `resume --scan --user [--sample]`、
+  前端扫描页交接卡片展示中断扫描/已批未执行并提供「续跑」按钮。
+- 独立交接包（`evidence/handoff_bundle.py`、`verify_bundle.py`、`cli.py handoff --out`）：
+  `bundle_type=handoff`，7 文件（`records.jsonl` 密文 + `backlog.json` 明文快照 + 交接级锚点签
+  `records_root` 与 `backlog_sha256` + 公钥 + manifest + SHA256SUMS + README）；离线校验新增
+  `BACKLOG_HASH_MISMATCH`、缺失 `backlog.json` 报 `BUNDLE_INCOMPLETE`；单扫描包口径不变。
+- 预算持久化（`budget.py`、`bootstrap.py`、`infrastructure/repositories.py`）：`BudgetGuard(settings, store=...)`
+  每次状态变更落 `budget_state`，重启恢复轮次/请求/活跃耗时/暂停态（暂停中停机不计、未暂停计入）。
+- 版本号：`webvuln/__init__.py` 与 `Settings.app_version` 1.1.11 → **1.1.13**。
+
+## v1.1.12（2026-12-23）：审批人离线堆积的链内交接 + 扫描视图持久化
+
+> 设计依据 `design/adr/ADR-0016-offline-approver-handoff-and-scan-view.md`；实测 501 passed, 1 skipped
+> （详见 `docs/COMPLETION.md` §9）。
+
+- 新增 `HandoffService` 与链内 `kind=handoff` 记录（`scan_id=handoff-backlog`），只交接不代批；
+  `GET /api/approvals/backlog`、`POST /api/approvals/handoff`、CLI `handoff [--seal]`。
+- `FileEvidenceStore.verify_scan()` 以全局链顺序对账，允许 `handoff` 记录夹在扫描记录之间。
+- 前端 `/scans/:scanId` 持久化扫描视图、最近扫描列表、轮询/聚焦刷新与堆积交接卡片。
+
 ## v1.1.11（2026-12-23）：CR-2026-002 落地——reject 归证据不足 + 签署须有攻击证据 + 证据包离线独立校验
 
 > 基准：v1.1.10（`a0f412e`）。按 A 组《CR-2026-002 需求变更申请单》两项必须变更落地

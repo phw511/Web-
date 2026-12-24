@@ -54,7 +54,8 @@ from webvuln.evidence.protection import EnvelopeEvidenceProtector
 from webvuln.evidence.signer import Ed25519ConclusionSigner
 from webvuln.evidence.store import FileEvidenceStore
 from webvuln.infrastructure.repositories import (
-    ConclusionRepository, EvaluationRunRepository, ScanRepository, TruthRepository,
+    BudgetStateRepository, ConclusionRepository, EvaluationRunRepository,
+    ScanRepository, TruthRepository,
 )
 from webvuln.infrastructure.transport import RequestsTransport
 from webvuln.models.schemas import VulnType
@@ -72,8 +73,8 @@ def build_transport(settings: Settings) -> Transport:
     return RequestsTransport(settings.http_timeout)
 
 
-def build_budget(settings: Settings) -> BudgetGuardContract:
-    return BudgetGuard(settings)
+def build_budget(settings: Settings, store=None) -> BudgetGuardContract:
+    return BudgetGuard(settings, store=store)
 
 
 def build_evidence(settings: Settings, db: Database, protector, signer) -> FileEvidenceStore:
@@ -147,7 +148,9 @@ def build_components(
     evidence = build_evidence(settings, db, protector, signer)
 
     transport = transport or build_transport(settings)
-    budget = budget if budget is not None else build_budget(settings)
+    # v1.1.13：预算暂停/计数落库（墙钟时间），进程重启后仍能恢复等待审批的暂停状态
+    budget = budget if budget is not None else build_budget(
+        settings, store=BudgetStateRepository(db))
     gateway = EgressGateway(db, transport, budget)
 
     # v1.1.5：检测范围白名单（空 = 全量；未知类型直接报错，避免拼写错误静默变全量）

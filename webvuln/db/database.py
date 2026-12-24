@@ -50,7 +50,21 @@ CREATE TABLE IF NOT EXISTS scans(
   status TEXT NOT NULL,
   started_by TEXT NOT NULL,
   started_at TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  parent_scan_id TEXT NOT NULL DEFAULT ''  -- v1.1.13：续跑扫描指向被续跑的中断扫描
+);
+-- 索引 idx_scans_parent 不写在这里：旧库的 scans 尚无 parent_scan_id 列，
+-- executescript 先于迁移执行会报 no such column；由迁移 v10 统一建立。
+-- v1.1.13：等待人工审批期间的预算暂停状态落库（墙钟时间），进程重启后仍可校准
+CREATE TABLE IF NOT EXISTS budget_state(
+  scan_id TEXT PRIMARY KEY,
+  target_url TEXT NOT NULL DEFAULT '',
+  started_wall REAL NOT NULL,
+  rounds INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  paused_at_wall REAL,
+  paused_seconds REAL NOT NULL DEFAULT 0,
+  approval_wait_seconds REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS candidates(
   id TEXT PRIMARY KEY,

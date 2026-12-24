@@ -279,6 +279,13 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.p
    - 证据包离线独立校验（v1.1.11 / CR-02）：`python -m webvuln.cli evidence export --scan <id> --out <dir|zip>`
      导出 7 条目自包含包（records 保持密文），`python -m webvuln.verify_bundle <path>` 仅依赖
      标准库 + cryptography 离线核对（固定 JSON、退出码 0/1、五类篡改可区分错误码，见 `ADR-0014`）；
+   - 交接与续跑（v1.1.12 / v1.1.13，见 `ADR-0016`、`ADR-0017`）：
+     `python -m webvuln.cli handoff --seal [--out <dir|zip>]` 把审批人离线堆积固化为链内
+     `kind=handoff` 记录并可导出独立交接包（`backlog.json` 明文 + 密文 `records.jsonl` +
+     交接级 Ed25519 锚点，`python -m webvuln.verify_bundle <path>` 离线校验）；
+     `python -m webvuln.cli resume --scan <id> --user <u>` 或 `POST /api/scans/{id}/resume`
+     新建续跑子扫描（`parent_scan_id`）：旧扫描与证据不变、已执行攻击不重发、已批准决策沿用原审批、
+     待审批项仍由审批人处理（只交接不代批）；预算状态（含审批暂停）落 `budget_state` 表，重启自动校准；
    - 离线靶场 `lab-eval` 是"5 类漏洞 × 5 参数"的回归基准（实测约 214 次 HTTP），
      在 `lab/runner.py` 中显式把请求上限放宽到 400，不适用正式样本的 50 次口径；
      正式口径的强制由 `test_budget.py`、`test_contract_v115.py` 与 `WEBVULN_VULN_SCOPE` 专项演示。

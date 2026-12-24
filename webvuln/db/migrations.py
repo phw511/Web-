@@ -33,10 +33,14 @@ v9（v1.1.10）：
       对照无差异时攻击函数据此做回显复核；
     - `candidates.object_ids`：IDOR 检测阶段实际观察到 200 的对象编号（JSON
       列表），探针据此选取对象，不再假设对象编号从 1 开始。
+v10（v1.1.13）：
+    - `scans.parent_scan_id`：续跑扫描指向被续跑的中断扫描（空串 = 普通扫描）；
+    - `budget_state` 表：等待审批的预算暂停状态（墙钟时间与已暂停秒数）落库，
+      进程重启后仍能恢复暂停状态并继续累计，不再随内存丢失。
 """
 import sqlite3
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def cols(c, t):
@@ -141,4 +145,18 @@ CREATE INDEX IF NOT EXISTS idx_catalog_imports_target
     if v < 9:
         add(c, "candidates", "matched_payload", "TEXT NOT NULL DEFAULT ''")
         add(c, "candidates", "object_ids", "TEXT NOT NULL DEFAULT '[]'")
+    if v < 10:
+        add(c, "scans", "parent_scan_id", "TEXT NOT NULL DEFAULT ''")
+        c.executescript("""CREATE INDEX IF NOT EXISTS idx_scans_parent
+  ON scans(parent_scan_id);
+CREATE TABLE IF NOT EXISTS budget_state(
+  scan_id TEXT PRIMARY KEY,
+  target_url TEXT NOT NULL DEFAULT '',
+  started_wall REAL NOT NULL,
+  rounds INTEGER NOT NULL DEFAULT 0,
+  requests INTEGER NOT NULL DEFAULT 0,
+  paused_at_wall REAL,
+  paused_seconds REAL NOT NULL DEFAULT 0,
+  approval_wait_seconds REAL NOT NULL DEFAULT 0
+);""")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

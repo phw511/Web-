@@ -97,6 +97,14 @@ risk=high   → signer（admin 兜底）
 全部可用环境变量覆盖：`WEBVULN_LLM_ROUNDS`、`WEBVULN_SCAN_TIMEOUT`、
 `WEBVULN_MAX_ATTACK_REQUESTS`、`WEBVULN_MAX_CONCURRENCY`。
 
+**预算状态持久化（v1.1.13，ADR-0017）**：`BudgetGuard` 每次状态变更（`start_scan`、
+`check_round`、`charge_request`、`pause_scan`、`resume_scan`、`record_approval_time`）把
+`scan_id / target_url / started_wall / rounds / requests / paused_at_wall / paused_seconds /
+approval_wait_seconds` 写入 `budget_state` 表（UPSERT）。进程重启后同一 `scan_id` 从库恢复：
+轮次、请求数、暂停时长保留；暂停中重启则停机时间不计入活跃耗时并保持暂停态；未暂停重启则
+停机时间计入活跃耗时（失败安全，宁早停不超发）；`deadline = started_at + timeout + paused_seconds`。
+未注入 `store` 的 `BudgetGuard` 保持纯内存行为。
+
 ## 6. 证据写入规则
 
 1. 任何状态变化必须先写证据、后改数据库（顺序：证据 → DB），保证"有记录才有状态"；
@@ -177,3 +185,41 @@ risk=high   → signer（admin 兜底）
   `ANCHOR_UNSIGNED`、`PUBLIC_KEY_INVALID` 等。
 - **密文边界**：`records.jsonl` 保持密文（主密钥不入包），第三方可验证的是完整性、顺序、
   未截断、未替换与锚点签名；内容语义不可读，语义复核需回平台以主密钥解密。
+
+## 11. 交接清单、续跑与独立交接包（v1.1.13 / ADR-0017）
+
+- **交接清单四类**：`HandoffService.snapshot()` 返回 `pending_targets`（待审批目标/批次）、
+  `pending_decisions`（中高危待审批决策）、`interrupted_scans`（`stopped_budget` /
+  `incomplete` / `failed` 且无子扫描的叶子扫描，含 `status / candidate_count /
+  concluded_count / pending_approval_count / evidence_anchor / next_action`）、
+  `approved_unexecuted`（`approval=approve` 且无 `attack_runs` 的叶子扫描决策，含
+  `approved_by / approved_at / approval_reason / conclusion_state / next_action`）。
+  每条待办带结构化 `next_action{action, role, http{method,path}, cli, web}`，角色映射：
+  目标/中危决策→approver，高危决策→signer，中断扫描/已批未执行→submitter。
+  `pending_count` 为四类之和；`handoff_digest` 对四类 backlog 的规范 JSON 取 SHA-256；
+  `resume_policy.mode` 恒为 `handoff_only`：禁止代批，禁止重复发送已有 `attack_runs` 的
+  同一候选签名攻击，禁止原地改写旧扫描。
+- **续跑**：`POST /api/scans/{scan_id}/resume`（201，submitter/admin；审批人 403）、
+  `python -m webvuln.cli resume --scan <id> --user <u> [--sample <sid>]`、前端「续跑」按钮。
+  续跑**新建子扫描**（新 `scan_id` + `parent_scan_id`），旧扫描行与旧证据逐字节不变；
+  父扫描须为中断状态或存在已批准未执行决策，且尚未被续跑（重复续跑 400「已续跑为 …」）。
+  候选按签名 `f"{vuln_type}|{endpoint}|{parameter}"` 与祖先链对账：
+  已有 `attack_runs` → 跳过不重发；已批准（含低危自动放行）未执行 → 沿用原审批人与原理由
+  新建决策/审批记录并执行（`inherited_from`、审批理由注明父决策 id）；仍待审批/已否决/已有结论
+  → 跳过且不复制审批单（审批仍在原扫描上进行）；其余候选正常走决策流程。
+  子扫描链上写 `scan_start`（附 `parent_scan_id`）与 `resume_plan`（祖先链、已执行签名、
+  沿用审批清单、仍待审批签名、已处理签名、策略）；返回体附 `parent_scan_id` 与
+  `resume{skipped_executed, skipped_handled, inherited_approved}`。
+- **自动固化**：`run_scan` 在 `stopped_budget` / `incomplete` / `failed` / 有 pending /
+  本身是续跑结束时调用 `HandoffService.seal()`（按 digest 幂等）；`execute_approved` 在
+  审批后执行又遇预算耗尽时同样 seal。
+- **独立交接包**：`python -m webvuln.cli handoff --seal --out <dir|zip>`（或直接调用
+  `export_handoff_bundle`）导出 7 文件：`records.jsonl`（全部 `kind=handoff` 原始行，保持密文）、
+  `backlog.json`（导出时的明文快照，规范 JSON：`sort_keys=True, indent=2, ensure_ascii=False` + 换行）、
+  `evidence.anchor.json`（交接级 Ed25519 锚点，签名字段 = 单扫描锚点字段 + `backlog_sha256`）、
+  `public_key.b64`、`manifest.json`（`bundle_type=handoff`）、`SHA256SUMS`、`README.txt`；
+  需可签名私钥与公钥且有 `handoff` 记录，否则 `ValueError` 提示先 `handoff --seal`；只读。
+- **交接包离线校验**：`verify_bundle_path` 对 `bundle_type=handoff`（或存在 `backlog.json` /
+  锚点 `scope=handoff`）要求 `backlog.json` 存在（缺失 `BUNDLE_INCOMPLETE`），计算其 SHA-256
+  并用含 `backlog_sha256` 的字段集合验签；摘要与锚点不符报 `BACKLOG_HASH_MISMATCH`
+  （即使重算 `SHA256SUMS` 仍被签名锚点拦截）。单扫描包输出字段与既有错误码口径不变。

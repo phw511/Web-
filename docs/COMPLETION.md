@@ -1,7 +1,7 @@
 # 六项交付完成情况对照
 
 > 对应课程"完成情况"勾选项（共 6 项）。本表只写**仓库里真实存在**的文件与**实测**结果。
-> 最后核对时间：2026-12-23　版本：**1.1.11**
+> 最后核对时间：2026-12-24　版本：**1.1.13**
 
 ## 总览
 
@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 1 | 需求 | 完成 | `brief/requirements.md` |
 | 2 | 规约 | 完成 | `design/spec/contracts.md`、`data-model.md`、`behavior.md` |
-| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0015` |
+| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0017` |
 | 4 | 项目级 Harness | 完成 | `AGENTS.md`、`CONTRIBUTING.md`、`docs/conventions/*`、`tests/test_architecture.py` |
 | 5 | Global / Plan / Tasks | 完成 | `global.md`、`plan.md`、`tasks/T-01…T-12` |
 | 6 | 可执行/验证的部分代码 + 评测证据 | 完成 | `webvuln/`、`tests/`（493 passed）、`eval/evidence-1.0.2.md`、本文 §8 |
@@ -231,4 +231,52 @@ vite v5.4.21 building for production...
 - 未改动目标注册/分级放行的角色判定与预算语义；
 - 未引入前端新依赖或第三方运行期依赖；
 - `handoff` 记录载荷与既有证据链一致受加密保护，语义复核仍需回到平台以主密钥解密。
+## 10. v1.1.13：四类未完成工作续跑 + 独立交接包 + 预算状态持久化（2026-12-24，Windows 11 + Python 3.13.12）
 
+> 设计依据见 `design/adr/ADR-0017-resume-handoff-bundle-and-budget-persistence.md`。
+> 本轮仍坚持「只交接不代批」：续跑只新建子扫描处理剩余候选与已批准未执行的决策，
+> 不代替 `approver`/`signer` 审批任何待审批项。
+
+### 10.1 改动摘要
+
+| 缺口 | 处理 |
+|---|---|
+| 交接清单只覆盖待审批目标/决策 | `HandoffService.snapshot()` 扩为四类：`pending_targets`、`pending_decisions`、`interrupted_scans`（`stopped_budget/incomplete/failed` 的叶子扫描，含候选进度与证据锚点）、`approved_unexecuted`（已批准但无 `attack_runs` 的叶子扫描决策）；每条带结构化 `next_action{action,role,http,cli,web}`；`pending_count` 为四类之和，`handoff_digest` 对四类取摘要 |
+| 中断扫描/已批未执行无法续跑 | `ScanService.resume_scan()` 新建子扫描（`parent_scan_id`，迁移 v10），按候选签名 `vuln_type|endpoint|parameter` 遍历祖先链对账：已执行→跳过不重发，已批准→沿用原审批人与原理由执行（`inherited_from` 标注），待审批/已否决/已有结论→跳过不复制审批单，其余正常处理；写 `resume_plan` 证据；同父只允许续跑一次；旧扫描行与旧证据不变。入口：`POST /api/scans/{scan_id}/resume`（201，submitter/admin，重复/非中断 400）、CLI `resume --scan <id> --user <u>`、前端「续跑」按钮 |
+| 离线方无主密钥读不了加密的 `handoff` 记录 | 新增独立交接包（`webvuln/evidence/handoff_bundle.py`）：7 文件（`records.jsonl` 密文原样、`backlog.json` 明文快照、交接级 Ed25519 锚点同时签 `records_root` 与 `backlog_sha256`、公钥、manifest、SHA256SUMS、README）；`handoff --out <dir|zip>` 导出；`verify_bundle.py` 按 `bundle_type=handoff` 分支校验，`backlog.json` 缺失报 `BUNDLE_INCOMPLETE`、摘要不符报 `BACKLOG_HASH_MISMATCH`；单扫描包字段与口径不变 |
+| 进程重启后预算计数与暂停状态归零 | 迁移 v10 新增 `budget_state` 表；`BudgetGuard(settings, store=...)` 在每次状态变更后 UPSERT；重启时从库恢复轮次/请求/活跃耗时/暂停态（暂停中停机不计活跃耗时；未暂停停机计入，失败安全宁早停不超发）；`Container` 经 `build_budget` 注入 `BudgetStateRepository` |
+
+### 10.2 实测输出（命令与结果）
+
+```text
+$ python -m pytest -q
+514 passed, 1 skipped, 1 warning in 114.89s (0:01:54)
+# 基线 v1.1.12 为 501 passed, 1 skipped；新增 13 条
+# （test_resume_and_handoff_bundle.py 11 条 + test_budget_persistence.py 2 条）
+
+$ python -m pytest tests/test_resume_and_handoff_bundle.py -q
+11 passed, 1 warning in 12.94s
+
+$ python -m pytest tests/test_budget_persistence.py -q
+2 passed in 2.14s
+
+$ python -m pytest tests/test_handoff_and_resume.py tests/test_architecture.py tests/test_evidence_bundle.py tests/test_migrations.py tests/test_state_machine.py tests/test_budget.py -q
+38 passed, 1 warning in 23.04s
+
+$ python -m webvuln.cli sim-demo --out <tmp>
+exit=0，产出 report.html / report.txt / report.md / report.json（离线闭环未断）
+
+$ cd frontend && npm ci --no-audit --no-fund && npm run build
+vite v5.4.21 building for production...
+✓ 43 modules transformed.
+dist/assets/index-5YsN-VNH.js   150.16 kB │ gzip: 57.25 kB
+✓ built in 1.15s
+```
+
+### 10.3 明确边界（未做）
+
+- 续跑不代批：待审批决策仍留在原扫描，由 approver/signer 通过原审批流程处理；
+- 不做自动定时重试/守护进程：续跑由 submitter/admin 主动调用 HTTP/CLI/前端按钮触发；
+- 交接包 `backlog.json` 为明文快照（含目标 URL、接口路径与状态），不含私钥、证据主密钥或口令；
+- 未引入新的第三方运行期依赖或前端依赖；`verify_bundle.py` 仍只依赖标准库 + cryptography；
+- 未对浏览器端做自动化 E2E 测试（完成后端接口与构建验证，接口行为由 `test_resume_http_api_and_roles` 覆盖）。

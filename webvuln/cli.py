@@ -11,7 +11,8 @@
   python -m webvuln.cli lab-eval --out ./lab_out --with-crypto   # 一键：靶场→扫描→真值指标
   python -m webvuln.cli sim-demo --out ./sim_out                 # 离线模拟，不触网
   python -m webvuln.cli report --scan scan-xxx --format md
-  python -m webvuln.cli handoff [--seal]                       # 跨轮交接清单/证据
+  python -m webvuln.cli handoff [--seal] [--out ./handoff-bundle]  # 跨轮交接清单/证据/交接包
+  python -m webvuln.cli resume --scan scan-xxx --user sub1         # 续跑中断扫描（新建子扫描）
   python -m webvuln.cli verify-evidence
   python -m webvuln.cli evidence export --scan scan-xxx --out ./bundle      # v1.1.11 证据包
   python -m webvuln.verify_bundle ./bundle                                 # 离线独立校验（不读库/不持私钥）
@@ -107,6 +108,15 @@ def build_parser() -> argparse.ArgumentParser:
         "handoff", help="跨轮交接：输出未决工作快照（--seal 写入链内 handoff 证据）")
     handoff.add_argument("--seal", action="store_true",
                          help="幂等写入/更新链内 handoff 证据；不代行审批")
+    handoff.add_argument("--out",
+                         help="v1.1.13：导出独立交接包到目录或 .zip（含 handoff 记录与明文 backlog）")
+
+    resume = sub.add_parser(
+        "resume", help="续跑中断或已批准未执行完的扫描（新建子扫描，旧扫描与证据不变）")
+    resume.add_argument("--scan", required=True, help="被续跑的父扫描号 scan-xxx")
+    resume.add_argument("--user", default="cli")
+    resume.add_argument("--sample", action="append",
+                        help="清单样本编号（可重复）；缺省沿用父扫描的样本编号")
 
     # v1.1.11（CR-2026-002 CR-02）：单次扫描的自包含证据包导出
     evidence = sub.add_parser("evidence", help="证据包操作（v1.1.11）")
@@ -238,9 +248,29 @@ def _cmd_verify_evidence(args, container: Container) -> None:
 
 
 def _cmd_handoff(args, container: Container) -> None:
-    """下一轮 Agent 的续跑入口：只读快照或幂等写入交接证据。"""
+    """下一轮 Agent 的续跑入口：只读快照、幂等写入交接证据、或导出独立交接包。"""
     result = container.handoff.seal() if args.seal else container.handoff.snapshot()
+    out = getattr(args, "out", None)
+    if out:
+        from webvuln.evidence.handoff_bundle import export_handoff_bundle
+
+        snapshot = result.get("handoff") if "handoff" in result else result
+        bundle = export_handoff_bundle(
+            container.evidence, container.signer, snapshot, out,
+            public_key_b64=container.settings.signing_public_key,
+            app_version=container.settings.app_version,
+        )
+        result = {**result, "bundle": bundle}
     print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _cmd_resume(args, container: Container) -> None:
+    """v1.1.13：续跑中断/已批未执行完的扫描——新建子扫描，旧扫描与证据不变。"""
+    print(json.dumps(
+        container.pipeline.resume_scan(
+            args.scan, args.user, sample_ids=args.sample or None),
+        ensure_ascii=False,
+    ))
 
 
 def _cmd_evidence(args, container: Container) -> None:
@@ -332,6 +362,7 @@ _HANDLERS = {
     "report": _cmd_report,
     "verify-evidence": _cmd_verify_evidence,
     "handoff": _cmd_handoff,
+    "resume": _cmd_resume,
     "evidence": _cmd_evidence,
     "truth-load": _cmd_truth_load,
     "truth-eval": _cmd_truth_eval,

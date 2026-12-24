@@ -44,7 +44,7 @@ from webvuln.contracts.detector import DetectorEngineContract
 from webvuln.contracts.discovery import CatalogEndpointSource, DiscoveryContract
 from webvuln.contracts.evidence import EvidenceStore
 from webvuln.contracts.signing import ConclusionSigner, build_conclusion_payload
-from webvuln.application.handoff_service import HandoffService
+from webvuln.application.handoff_service import HandoffService, INTERRUPTED_STATUSES
 from webvuln.infrastructure.repositories import ConclusionRepository, ScanRepository
 from webvuln.models.schemas import (
     AttackDecision, CandidateState, Conclusion, EvidenceLevel, FindingCandidate,
@@ -99,6 +99,142 @@ class ScanService:
     # ------------------------------------------------------------------ 扫描主流程
     def run_scan(self, target_id: str, username: str,
                  sample_ids: Optional[list[str]] = None) -> dict:
+        return self._run_scan(target_id, username, sample_ids=sample_ids)
+
+    # ------------------------------------------------------ 续跑（v1.1.13，新建子扫描）
+    def resume_scan(self, parent_scan_id: str, username: str,
+                    sample_ids: Optional[list[str]] = None) -> dict:
+        """新建续跑扫描承接中断/未执行完的工作（旧扫描与证据保持不可变）。
+
+        语义（v1.1.13，ADR-0017）：
+        - 新 scan_id + `parent_scan_id` 关联父扫描，旧扫描不追加任何记录；
+        - 重新检测得到候选后按"候选签名"(vuln_type|endpoint|parameter) 与扫描族
+          （父→祖父…）的决策比对：
+          * 已有攻击执行记录（attack_runs）→ 跳过，不重复发送验证攻击；
+          * 已批准但未执行（approvals approve 且无 attack_runs）→ 沿用原审批人与
+            理由直接执行，不要求重新审批；
+          * 仍待审批 / 已否决 / 已结论 → 跳过（待审批项继续走原扫描的审批流程，
+            避免同一候选出现两张审批单）；
+          * 其余为剩余候选，按正常流程检测→决策→分级放行。
+        - 仅中断扫描（stopped_budget/incomplete/failed）或存在已批准未执行决策的
+          叶子扫描可续跑；每个父扫描只允许续跑一次（防止扇出重复工作）。
+        """
+        parent = self.scans.get_scan(parent_scan_id)
+        if parent is None:
+            raise ValueError(f"扫描不存在: {parent_scan_id}")
+        child = self.scans.child_scan(parent_scan_id)
+        if child is not None:
+            raise AuthorizationError(
+                f"该扫描已续跑为 {child['id']}，请续跑最新的子扫描"
+            )
+        resume_plan = self._build_resume_plan(parent_scan_id)
+        has_approved_unexecuted = any(
+            d["scan_id"] == parent_scan_id and d.get("approval_action") == "approve"
+            and not d.get("executed")
+            for d in self.scans.decisions_with_status(self._ancestor_ids(parent_scan_id))
+        )
+        if parent["status"] not in INTERRUPTED_STATUSES and not has_approved_unexecuted:
+            raise AuthorizationError(
+                "该扫描不是中断状态，也没有已批准未执行完的决策，无需续跑"
+            )
+        target = self.authorizer.get_target(parent["target_id"])
+        if target is None or target.status.value != "approved":
+            raise AuthorizationError("目标不存在或未获批")
+        if sample_ids is None:
+            sample_ids = self._sample_ids_of(parent_scan_id)
+        return self._run_scan(
+            target.id, username, sample_ids=sample_ids,
+            parent_scan_id=parent_scan_id, resume_plan=resume_plan,
+        )
+
+    def _ancestor_ids(self, scan_id: str) -> list[str]:
+        """扫描族祖先链（含自身），按从旧到新排序。"""
+        ids: list[str] = []
+        seen: set[str] = set()
+        cur = scan_id or ""
+        while cur and cur not in seen:
+            seen.add(cur)
+            ids.append(cur)
+            row = self.scans.get_scan(cur) or {}
+            cur = row.get("parent_scan_id") or ""
+        return list(reversed(ids))
+
+    def _sample_ids_of(self, scan_id: str) -> Optional[list[str]]:
+        """从 scan_start 证据取回该扫描的清单样本编号（续跑沿用同一扫描面）。"""
+        try:
+            for record in self.evidence.for_scan(scan_id):
+                if record.kind == "scan_start":
+                    values = (record.payload or {}).get("sample_ids") or []
+                    return [str(v) for v in values] or None
+        except Exception:  # noqa: BLE001 - 证据不可解密时退化为整批扫描面
+            return None
+        return None
+
+    def _build_resume_plan(self, parent_scan_id: str) -> dict:
+        """按扫描族决策状态生成续跑计划（只读，不写库不改链）。"""
+        ancestors = self._ancestor_ids(parent_scan_id)
+        executed: dict[str, dict] = {}
+        approved: dict[str, dict] = {}
+        deferred: dict[str, dict] = {}
+        blocked: dict[str, dict] = {}
+        for row in self.scans.decisions_with_status(ancestors):
+            sig = _decision_signature(row)
+            if row.get("executed"):
+                executed.setdefault(sig, row)
+            elif row.get("approval_action") == "approve":
+                approved[sig] = row         # 自旧向新遍历：更近的批准覆盖旧的
+            elif row.get("approval_action") == "reject":
+                blocked[sig] = row
+            elif row.get("function_name") == REJECT_FUNCTION or row.get("conclusion_state"):
+                blocked[sig] = row
+            elif (row.get("risk_level") or "") == RiskLevel.LOW.value:
+                approved[sig] = row         # 低危自动放行，同样可直接沿用
+            else:
+                deferred[sig] = row         # 仍待人工审批：不重复制单
+        return {
+            "ancestors": ancestors,
+            "executed": executed,
+            "approved": approved,
+            "deferred": deferred,
+            "blocked": blocked,
+        }
+
+    def _inherit_approved(self, scan_id: str, target: TargetRegistration,
+                          cand: FindingCandidate, row: dict) -> Conclusion:
+        """沿用父扫描已批准（或低危自动放行）的决策：不重新审批、不再问 Agent。"""
+        parent_decision_id = row["decision_id"]
+        decision = AttackDecision(
+            id=uid("dec"), candidate_id=cand.id,
+            function_name=row["function_name"],
+            reason=row.get("reason") or "",
+            expected_result=row.get("expected_result") or "",
+            decision_source=row.get("decision_source") or "rule",
+            cache_hit=bool(row.get("cache_hit")),
+        )
+        self.scans.add_decision(decision, row.get("risk_level") or RiskLevel.MEDIUM.value)
+        self.evidence.append(scan_id, "decision", {
+            **decision.model_dump(), "inherited_from": parent_decision_id,
+        })
+        approver = row.get("approved_by") or ""
+        if approver:
+            reason = (f"沿用父扫描已批准决策 {parent_decision_id}"
+                      f"（原审批人 {approver}：{row.get('approval_reason') or ''}）")
+        else:
+            approver = "system(auto)"
+            reason = f"低危函数按可逆性分级自动放行（沿用父扫描决策 {parent_decision_id}）"
+        # 在新决策上落一条真实审批记录，使子扫描/孙扫描与交接清单口径一致
+        self.authorizer.record_attack_approval(approver, decision.id, "approve", reason)
+        self.evidence.append(scan_id, "approval", {
+            "decision_id": decision.id, "action": "approve", "actor": approver,
+            "reason": reason, "inherited_from": parent_decision_id,
+            "parent_scan_id": row.get("scan_id") or "",
+        })
+        return self._execute_and_conclude(scan_id, target, cand, decision)
+
+    def _run_scan(self, target_id: str, username: str,
+                  sample_ids: Optional[list[str]] = None,
+                  parent_scan_id: str = "",
+                  resume_plan: Optional[dict] = None) -> dict:
         target = self.authorizer.get_target(target_id)
         if target is None or target.status.value != "approved":
             raise AuthorizationError("目标不存在或未获批")
@@ -106,17 +242,22 @@ class ScanService:
         scan_id = uid("scan")
         if self.budget is not None:
             self.budget.start_scan(scan_id, target.url)
-        self.scans.create_scan(scan_id, target_id, username)
-        self.evidence.append(scan_id, "scan_start", {
+        self.scans.create_scan(scan_id, target_id, username,
+                               parent_scan_id=parent_scan_id)
+        start_payload = {
             "target_id": target_id, "url": target.url, "by": username,
             "vuln_scope": list(self.vuln_scope),
             "catalog_batch_id": target.catalog_batch_id,
             "sample_ids": list(sample_ids or []),
-        })
+        }
+        if parent_scan_id:
+            start_payload["parent_scan_id"] = parent_scan_id
+        self.evidence.append(scan_id, "scan_start", start_payload)
 
         candidates_count = 0
         detector_faults: list = []      # 检测器自身异常（健康项 4.3），随结果返回
         executed = pending = suspended = incomplete = agent_reject = 0
+        inherited = skipped_executed = skipped_handled = 0
         incomplete_error: DecisionIncompleteError | None = None
         discovered: list = []
         token = current_scan_id.set(scan_id)
@@ -167,8 +308,50 @@ class ScanService:
             for fault in detector_faults:
                 self.evidence.append(scan_id, "detector_fault", fault)
 
+            if resume_plan is not None:
+                # 续跑计划先入链再执行：即使中途再次中断，下一轮也能看到
+                # "哪些签名已执行/已批准沿用/仍待审批"，避免重复发包或重复制单。
+                self.evidence.append(scan_id, "resume_plan", {
+                    "parent_scan_id": parent_scan_id,
+                    "ancestors": resume_plan["ancestors"],
+                    "executed_signatures": sorted(resume_plan["executed"].keys()),
+                    "inherited_approvals": [
+                        {"signature": sig, "parent_scan_id": row.get("scan_id") or "",
+                         "parent_decision_id": row["decision_id"],
+                         "function_name": row["function_name"],
+                         "risk_level": row.get("risk_level") or ""}
+                        for sig, row in sorted(resume_plan["approved"].items())
+                    ],
+                    "deferred_pending": sorted(resume_plan["deferred"].keys()),
+                    "handled_signatures": sorted(resume_plan["blocked"].keys()),
+                    "policy": (
+                        "已执行过的攻击不重复发送；已批准决策沿用原审批；"
+                        "待审批项仍走原扫描审批流程；旧扫描与证据不变"
+                    ),
+                })
+
             for index, cand in enumerate(candidates, start=1):
                 self._check_time("逐个候选决策前", scan_id)
+                if resume_plan is not None:
+                    action = _plan_action(cand, resume_plan)
+                    if action == "skip_executed":
+                        # 已执行过的攻击不重复发送（同一候选签名已有 attack_runs）
+                        skipped_executed += 1
+                        continue
+                    if action == "skip_handled":
+                        # 仍待审批 / 已否决 / 已结论：留给原流程，不重复制单
+                        skipped_handled += 1
+                        continue
+                    if action == "inherit":
+                        # 已批准（或低危自动放行）但未执行：沿用原审批直接执行
+                        self.scans.add_candidate(cand)
+                        self._inherit_approved(
+                            scan_id, target, cand,
+                            resume_plan["approved"][_candidate_signature(cand)],
+                        )
+                        executed += 1
+                        inherited += 1
+                        continue
                 self.scans.add_candidate(cand)
                 context = DecisionContext(
                     request_url=cand.endpoint,
@@ -284,18 +467,23 @@ class ScanService:
             self.scans.set_status(scan_id, STATUS_STOPPED_BUDGET)
             if pending > 0 and self.budget is not None:
                 self.budget.pause_scan(scan_id)
-            return self._result(
+            self._seal_handoff()
+            return self._resume_result(self._result(
                 scan_id, candidates_count, executed, pending, suspended,
                 str(exc), STATUS_STOPPED_BUDGET,
                 detector_faults=len(detector_faults),
                 incomplete=incomplete, agent_reject=agent_reject,
-            )
+            ), parent_scan_id, resume_plan, skipped_executed, skipped_handled, inherited)
         except Exception as exc:
             self._drain_llm_traces(scan_id)
             self.scans.set_status(scan_id, STATUS_FAILED)
             self.evidence.append(scan_id, "scan_failed", {
                 "error": f"{type(exc).__name__}: {exc}",
             })
+            try:
+                self._seal_handoff()
+            except Exception:  # noqa: BLE001 - 交接留痕失败不得掩盖原始异常
+                pass
             raise
         finally:
             current_scan_id.reset(token)
@@ -303,23 +491,27 @@ class ScanService:
         if incomplete_error is not None:
             # 该样本因模型侧失败未走完：对外记 INCOMPLETE（评测层按未完成计）
             self.scans.set_status(scan_id, STATUS_INCOMPLETE)
-            if pending > 0 and self.handoff is not None:
-                # 审批人离线时把堆积固化为证据链交接记录，供下一轮 Agent 续跑。
-                # 必须在扫描状态落定之后，否则快照里的 scan_status 与最终状态不一致
-                # 会导致下一次 seal() 误判堆积变化而重复追加。
-                self.handoff.seal()
-            return self._result(scan_id, candidates_count, executed, pending,
-                                suspended, "", STATUS_INCOMPLETE,
-                                detector_faults=len(detector_faults),
-                                incomplete=incomplete, agent_reject=agent_reject)
+            # v1.1.13：中断扫描本身也是交接清单的待办项（interrupted_scans），
+            # 无论是否伴随 pending 都要固化；seal 幂等，内容不变不重复追加。
+            self._seal_handoff()
+            return self._resume_result(self._result(
+                scan_id, candidates_count, executed, pending,
+                suspended, "", STATUS_INCOMPLETE,
+                detector_faults=len(detector_faults),
+                incomplete=incomplete, agent_reject=agent_reject),
+                parent_scan_id, resume_plan, skipped_executed, skipped_handled, inherited)
 
         self.scans.set_status(scan_id, STATUS_FINISHED)
-        if pending > 0 and self.handoff is not None:
-            self.handoff.seal()
-        return self._result(scan_id, candidates_count, executed, pending,
-                            suspended, "", STATUS_FINISHED,
-                            detector_faults=len(detector_faults),
-                            incomplete=incomplete, agent_reject=agent_reject)
+        if pending > 0 or resume_plan is not None:
+            # 续跑结束即使无新 pending 也要 seal：旧扫描已被子扫描取代，交接清单里
+            # 的 interrupted_scans / approved_unexecuted 需要更新为"已处理"状态
+            self._seal_handoff()
+        return self._resume_result(self._result(
+            scan_id, candidates_count, executed, pending,
+            suspended, "", STATUS_FINISHED,
+            detector_faults=len(detector_faults),
+            incomplete=incomplete, agent_reject=agent_reject),
+            parent_scan_id, resume_plan, skipped_executed, skipped_handled, inherited)
 
     # -------------------------------------------------------- 人工审批后续跑（中高危）
     def execute_approved(self, actor: str, decision_id: str, action: str,
@@ -371,6 +563,9 @@ class ScanService:
                         cand, CandidateState.INCOMPLETE, EvidenceLevel.OBSERVED,
                         decided_by="system:budget", note=str(exc),
                     )
+                    # v1.1.13：已批准但未执行（无 attack_runs）的决策进入交接清单
+                    # approved_unexecuted，下一轮可 resume 沿用原审批执行
+                    self._seal_handoff()
                     raise
         finally:
             current_scan_id.reset(token)
@@ -443,6 +638,25 @@ class ScanService:
         }
 
     # ------------------------------------------------------------------ 内部：预算
+    def _seal_handoff(self) -> None:
+        """把当前未竟工作快照固化进证据链（幂等；未装配交接服务时为空操作）。"""
+        if self.handoff is not None:
+            self.handoff.seal()
+
+    @staticmethod
+    def _resume_result(result: dict, parent_scan_id: str,
+                       resume_plan: Optional[dict], skipped_executed: int,
+                       skipped_handled: int, inherited: int) -> dict:
+        """续跑扫描在返回结果里附上 parent_scan_id 与跳过/沿用计数。"""
+        if parent_scan_id:
+            result["parent_scan_id"] = parent_scan_id
+            result["resume"] = {
+                "skipped_executed": skipped_executed,
+                "skipped_handled": skipped_handled,
+                "inherited_approved": inherited,
+            }
+        return result
+
     def _check_time(self, phase: str, scan_id: str | None = None) -> None:
         if self.budget is not None:
             self.budget.check_time(phase, scan_id)
@@ -576,6 +790,28 @@ CANDIDATE_FIELDS = ("id", "scan_id", "target_id", "vuln_type", "endpoint",
                     "parameter", "claim", "detector", "created_at",
                     "endpoint_params", "evidence_strength",
                     "matched_payload", "object_ids")
+
+
+def _candidate_signature(cand) -> str:
+    """候选签名：类型 + 端点 + 参数。续跑按它对账，不依赖随机候选 id。"""
+    vuln_type = getattr(cand.vuln_type, "value", cand.vuln_type)
+    return f"{vuln_type}|{cand.endpoint}|{cand.parameter}"
+
+
+def _decision_signature(row: dict) -> str:
+    return f"{row.get('vuln_type', '')}|{row.get('endpoint', '')}|{row.get('parameter', '')}"
+
+
+def _plan_action(cand, plan: dict) -> str:
+    """续跑计划对当前候选的动作：skip_executed / inherit / skip_handled / normal。"""
+    sig = _candidate_signature(cand)
+    if sig in plan["executed"]:
+        return "skip_executed"
+    if sig in plan["approved"]:
+        return "inherit"
+    if sig in plan["deferred"] or sig in plan["blocked"]:
+        return "skip_handled"
+    return "normal"
 
 
 def _elapsed_since(created_at: str | None) -> float:

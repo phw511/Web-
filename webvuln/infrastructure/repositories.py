@@ -26,12 +26,101 @@ class ScanRepository:
         self.db = db
 
     # ---- scans ----
-    def create_scan(self, scan_id: str, target_id: str, started_by: str) -> None:
+    def create_scan(self, scan_id: str, target_id: str, started_by: str,
+                    parent_scan_id: str = "") -> None:
         self.db.execute(
-            "INSERT INTO scans(id,target_id,status,started_by,started_at)"
-            " VALUES(?,?,?,?,?)",
-            (scan_id, target_id, SCAN_RUNNING, started_by, now_iso()),
+            "INSERT INTO scans(id,target_id,status,started_by,started_at,parent_scan_id)"
+            " VALUES(?,?,?,?,?,?)",
+            (scan_id, target_id, SCAN_RUNNING, started_by, now_iso(), parent_scan_id or ""),
         )
+
+    def child_scan(self, parent_scan_id: str) -> Optional[dict]:
+        """该扫描直接续跑出的第一个子扫描（没有则 None）。"""
+        return self.db.one(
+            "SELECT * FROM scans WHERE parent_scan_id=? ORDER BY started_at, rowid LIMIT 1",
+            (parent_scan_id,),
+        )
+
+    def leaf_scans_with_status(self, statuses: list[str]) -> list[dict]:
+        """处于给定状态、且尚未被续跑（没有子扫描）的叶子扫描。
+
+        已被续跑的父扫描不再出现在交接清单里：它的未竟工作由子扫描承接，
+        否则每续跑一次都会重复列出整条扫描族。
+        """
+        if not statuses:
+            return []
+        marks = ",".join("?" for _ in statuses)
+        rows = self.db.query(
+            f"SELECT s.*, t.url AS target_url FROM scans s"
+            f" LEFT JOIN targets t ON t.id=s.target_id"
+            f" WHERE s.status IN ({marks})"
+            f"   AND NOT EXISTS (SELECT 1 FROM scans c WHERE c.parent_scan_id=s.id)"
+            f" ORDER BY s.started_at DESC",
+            tuple(statuses),
+        )
+        return rows
+
+    def leaf_scan_ids(self) -> list[str]:
+        """尚未被续跑（没有子扫描）的扫描 id；父扫描的未竟工作由子扫描承接。"""
+        return [r["id"] for r in self.db.query(
+            "SELECT s.id FROM scans s WHERE NOT EXISTS"
+            " (SELECT 1 FROM scans c WHERE c.parent_scan_id=s.id)"
+        )]
+
+    def scan_progress(self, scan_id: str) -> dict:
+        """单次扫描的进度计数（候选/已结论/仍待审批）。"""
+        row = self.db.one(
+            "SELECT"
+            " (SELECT COUNT(*) FROM candidates c WHERE c.scan_id=?) AS candidates,"
+            " (SELECT COUNT(*) FROM candidates c JOIN conclusions con"
+            "    ON con.candidate_id=c.id WHERE c.scan_id=?) AS concluded,"
+            " (SELECT COUNT(*) FROM decisions d JOIN candidates c ON c.id=d.candidate_id"
+            "    LEFT JOIN attack_runs r ON r.decision_id=d.id"
+            "    LEFT JOIN conclusions con ON con.candidate_id=d.candidate_id"
+            "    WHERE c.scan_id=? AND d.risk_level<>'low'"
+            "      AND r.id IS NULL AND con.id IS NULL) AS pending",
+            (scan_id, scan_id, scan_id),
+        )
+        return row or {"candidates": 0, "concluded": 0, "pending": 0}
+
+    def decisions_with_status(self, scan_ids: Optional[list[str]] = None) -> list[dict]:
+        """决策 + 候选签名 + 审批结果 + 是否已执行 + 结论状态（续跑与交接共用）。
+
+        审批取该决策最新一条 `approvals(kind='attack')` 记录；`executed` 以
+        `attack_runs` 是否存在为准——这才是"攻击是否真的发出过"的证据。
+        """
+        sql = (
+            "SELECT d.id AS decision_id, d.id, d.candidate_id, d.function_name,"
+            "       d.risk_level, d.reason, d.expected_result, d.decision_source,"
+            "       d.cache_hit, d.created_at,"
+            "       c.scan_id, c.target_id, c.vuln_type, c.endpoint, c.parameter,"
+            "       t.url AS target_url,"
+            "       (SELECT a.action FROM approvals a WHERE a.kind='attack' AND a.ref_id=d.id"
+            "          ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS approval_action,"
+            "       (SELECT a.actor FROM approvals a WHERE a.kind='attack' AND a.ref_id=d.id"
+            "          ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS approved_by,"
+            "       (SELECT a.reason FROM approvals a WHERE a.kind='attack' AND a.ref_id=d.id"
+            "          ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS approval_reason,"
+            "       (SELECT a.created_at FROM approvals a WHERE a.kind='attack' AND a.ref_id=d.id"
+            "          ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS approved_at,"
+            "       EXISTS(SELECT 1 FROM attack_runs r WHERE r.decision_id=d.id) AS executed,"
+            "       (SELECT con.state FROM conclusions con"
+            "          WHERE con.candidate_id=d.candidate_id LIMIT 1) AS conclusion_state"
+            " FROM decisions d JOIN candidates c ON c.id=d.candidate_id"
+            " LEFT JOIN targets t ON t.id=c.target_id"
+        )
+        params: tuple = ()
+        if scan_ids is not None:
+            if not scan_ids:
+                return []
+            marks = ",".join("?" for _ in scan_ids)
+            sql += f" WHERE c.scan_id IN ({marks})"
+            params = tuple(scan_ids)
+        sql += " ORDER BY d.created_at, d.rowid"
+        rows = self.db.query(sql, params)
+        for row in rows:
+            row["executed"] = bool(row.get("executed"))
+        return rows
 
     def set_status(self, scan_id: str, status: str) -> None:
         self.db.execute(
@@ -161,6 +250,39 @@ class ScanRepository:
              json.dumps(masked_result_payload(result), ensure_ascii=False),
              result.executed_at),
         )
+
+
+class BudgetStateRepository:
+    """预算暂停/计数的持久化（v1.1.13）：墙钟时间落库，重启后可恢复并校准。
+
+    只存原始字段，不解释业务语义（单调时钟换算在 `budget.BudgetGuard` 内完成）。
+    """
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def save(self, scan_id: str, state: dict) -> None:
+        self.db.execute(
+            "INSERT INTO budget_state(scan_id,target_url,started_wall,rounds,requests,"
+            "paused_at_wall,paused_seconds,approval_wait_seconds)"
+            " VALUES(?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(scan_id) DO UPDATE SET"
+            " target_url=excluded.target_url, started_wall=excluded.started_wall,"
+            " rounds=excluded.rounds, requests=excluded.requests,"
+            " paused_at_wall=excluded.paused_at_wall,"
+            " paused_seconds=excluded.paused_seconds,"
+            " approval_wait_seconds=excluded.approval_wait_seconds",
+            (
+                scan_id, state.get("target_url", ""), float(state["started_wall"]),
+                int(state.get("rounds", 0)), int(state.get("requests", 0)),
+                state.get("paused_at_wall"),
+                float(state.get("paused_seconds", 0.0)),
+                float(state.get("approval_wait_seconds", 0.0)),
+            ),
+        )
+
+    def load(self, scan_id: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM budget_state WHERE scan_id=?", (scan_id,))
 
 
 class ConclusionRepository:

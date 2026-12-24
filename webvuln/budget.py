@@ -46,6 +46,7 @@ class _ScanBudget:
     paused_at: float | None = None
     paused_seconds: float = 0.0
     approval_wait_seconds: float = 0.0
+    scan_id: str = ""
 
     def active_elapsed(self, now: float) -> float:
         """不含审批暂停的墙钟耗时。"""
@@ -54,8 +55,9 @@ class _ScanBudget:
 
 
 class BudgetGuard(BudgetGuardContract):
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, store=None):
         self.settings = settings
+        self.store = store                # 可选：BudgetStateRepository（v1.1.13）
         self._lock = threading.RLock()
         self._scans: dict[str, _ScanBudget] = {}
         self._last_scan_id: str | None = None   # 仅供旧调用方（不传 scan_id）兼容
@@ -67,17 +69,78 @@ class BudgetGuard(BudgetGuardContract):
         """登记一次新扫描（= 样本 × 重复）。只写自己的桶，所有计数从 0 起。"""
         with self._lock:
             started = time.monotonic()
-            self._scans[scan_id] = _ScanBudget(
+            state = _ScanBudget(
                 target_url=target_url,
                 started_at=started,
                 deadline=started + float(self.settings.scan_timeout_seconds),
+                scan_id=scan_id,
             )
+            self._scans[scan_id] = state
             self._last_scan_id = scan_id
+            self._persist(state)
+
+    # ---- 持久化（v1.1.13）：墙钟时间落库，重启后恢复并校准 ----
+    def _persist(self, state: _ScanBudget) -> None:
+        """把内存里的单调时钟状态映射成墙钟字段落库。
+
+        换算用同一时刻的 `time.time() - time.monotonic()` 偏移：暂停中的扫描
+        `paused_at` 不随重启推进，恢复加载时暂停期间（含停机）不计入活跃耗时；
+        未暂停的扫描则把停机时间也算进活跃耗时（失败安全：宁早停不超发）。
+        """
+        if self.store is None or not state.scan_id:
+            return
+        offset = time.time() - time.monotonic()
+        self.store.save(state.scan_id, {
+            "target_url": state.target_url,
+            "started_wall": state.started_at + offset,
+            "rounds": state.rounds,
+            "requests": state.requests,
+            "paused_at_wall": (state.paused_at + offset
+                               if state.paused_at is not None else None),
+            "paused_seconds": state.paused_seconds,
+            "approval_wait_seconds": state.approval_wait_seconds,
+        })
+
+    def _state_from_store(self, row: dict) -> _ScanBudget:
+        """把库里的墙钟状态校准回单调时钟（v1.1.13 重启恢复）。"""
+        now_mono = time.monotonic()
+        now_wall = time.time()
+        paused_wall = row.get("paused_at_wall")
+        paused = paused_wall is not None
+        paused_seconds = float(row.get("paused_seconds") or 0.0)
+        clock_wall = float(paused_wall) if paused else now_wall
+        # 暂停中：活跃耗时冻结在暂停时刻（停机时间不计入）；未暂停：包含停机时间
+        elapsed = max(0.0, clock_wall - float(row["started_wall"]) - paused_seconds)
+        started_at = now_mono - elapsed - paused_seconds
+        return _ScanBudget(
+            target_url=row.get("target_url") or "",
+            started_at=started_at,
+            deadline=started_at + float(self.settings.scan_timeout_seconds) + paused_seconds,
+            rounds=int(row.get("rounds") or 0),
+            requests=int(row.get("requests") or 0),
+            paused_at=now_mono if paused else None,
+            paused_seconds=paused_seconds,
+            approval_wait_seconds=float(row.get("approval_wait_seconds") or 0.0),
+            scan_id=row["scan_id"],
+        )
 
     def _resolve(self, scan_id: str | None) -> _ScanBudget | None:
-        """取扫描状态。调用方持有 self._lock 时调用。"""
+        """取扫描状态。调用方持有 self._lock 时调用。
+
+        内存里没有时尝试从持久化状态恢复（进程重启/多进程场景）。
+        """
         key = scan_id or self._last_scan_id
-        return self._scans.get(key) if key else None
+        if not key:
+            return None
+        state = self._scans.get(key)
+        if state is None and self.store is not None:
+            row = self.store.load(key)
+            if row is not None:
+                state = self._state_from_store(row)
+                self._scans[key] = state
+                if self._last_scan_id is None:
+                    self._last_scan_id = key
+        return state
 
     # ---- 时长 ----
     def check_time(self, phase: str = "", scan_id: str | None = None) -> None:
@@ -119,6 +182,7 @@ class BudgetGuard(BudgetGuardContract):
                 return
             state.rounds += 1
             nth = state.rounds
+            self._persist(state)
         limit = self.settings.llm_rounds_per_target
         if nth > limit:
             raise BudgetExceeded(
@@ -131,7 +195,7 @@ class BudgetGuard(BudgetGuardContract):
                        scan_id: str | None = None) -> None:
         with self._lock:
             sid = scan_id or current_scan_id.get() or self._last_scan_id
-            state = self._scans.get(sid) if sid else None
+            state = self._resolve(sid) if sid else None
             limit = self.settings.max_attack_requests_per_target
             if state is not None:
                 nth = state.requests + 1
@@ -140,6 +204,7 @@ class BudgetGuard(BudgetGuardContract):
                     # 只有真正放行的请求才计数：被拦在出口的请求没有发出，
                     # 记进去会让 requests_used 比实际发包数多 1。
                     state.requests = nth
+                    self._persist(state)
             else:
                 # 旧调用方/独立出口单测：没有登记扫描时退回按目标计
                 key = target_url
@@ -175,13 +240,14 @@ class BudgetGuard(BudgetGuardContract):
     # ---- 审批暂停 / 人工耗时 ----
     def pause_scan(self, scan_id: str) -> None:
         with self._lock:
-            state = self._scans.get(scan_id)
+            state = self._resolve(scan_id)
             if state is not None and state.paused_at is None:
                 state.paused_at = time.monotonic()
+                self._persist(state)
 
     def resume_scan(self, scan_id: str) -> float:
         with self._lock:
-            state = self._scans.get(scan_id)
+            state = self._resolve(scan_id)
             if state is None or state.paused_at is None:
                 return 0.0
             now = time.monotonic()
@@ -190,13 +256,15 @@ class BudgetGuard(BudgetGuardContract):
             state.deadline += delta
             state.paused_seconds += delta
             state.paused_at = None
+            self._persist(state)
             return delta
 
     def record_approval_time(self, scan_id: str, seconds: float) -> None:
         with self._lock:
-            state = self._scans.get(scan_id)
+            state = self._resolve(scan_id)
             if state is not None:
                 state.approval_wait_seconds += max(0.0, float(seconds))
+                self._persist(state)
 
     # ---- 并发（作用域=全局，与单次扫描无关）----
     def acquire_slot(self) -> None:
@@ -246,7 +314,7 @@ class BudgetGuard(BudgetGuardContract):
                         for sid, s in self._scans.items()
                     },
                 }
-            state = self._scans.get(scan_id)
+            state = self._resolve(scan_id)
             if state is None:
                 return {**common, "scan_id": scan_id, "rounds_used": 0,
                         "requests_used": 0, "elapsed_seconds": None}

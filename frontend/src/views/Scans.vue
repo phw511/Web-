@@ -113,7 +113,9 @@
       </div>
       <p v-if="backlog" class="metrics">
         待办 {{ backlog.pending_count }} 项（目标/批次 {{ backlog.pending_targets.length }} ·
-        攻击决策 {{ backlog.pending_decisions.length }}） ·
+        攻击决策 {{ backlog.pending_decisions.length }} ·
+        中断扫描 {{ (backlog.interrupted_scans || []).length }} ·
+        已批未执行 {{ (backlog.approved_unexecuted || []).length }}） ·
         证据链 {{ backlog.evidence_verified ? '✅ 校验通过' : '❌ 校验失败' }}
         <br />
         链头 <span class="mono">{{ short(backlog.chain_head_hash) }}</span> ·
@@ -124,6 +126,26 @@
         下一轮 AI Agent 可依据上轮证据链与续跑清单继续未完成工作，禁止代行审批。
       </p>
       <p v-if="handoffMsg" class="msg" :class="handoffMsg.ok ? 'ok' : 'err'">{{ handoffMsg.text }}</p>
+      <p v-if="resumeMsg" class="msg" :class="resumeMsg.ok ? 'ok' : 'err'">{{ resumeMsg.text }}</p>
+      <table v-if="backlog && (backlog.interrupted_scans || []).length">
+        <tr><th>中断扫描（可续跑）</th><th>状态</th><th>候选进度</th><th>证据锚点</th><th>操作</th></tr>
+        <tr v-for="s in backlog.interrupted_scans" :key="s.scan_id">
+          <td class="mono">{{ s.scan_id }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.concluded_count }} / {{ s.candidate_count }}（待审批 {{ s.pending_approval_count }}）</td>
+          <td class="mono">{{ short(s.evidence_anchor) }}</td>
+          <td><button class="small" @click="resumeScan(s.scan_id)">续跑</button></td>
+        </tr>
+      </table>
+      <table v-if="backlog && (backlog.approved_unexecuted || []).length">
+        <tr><th>已批准未执行</th><th>风险</th><th>原审批人</th><th>证据锚点</th><th>操作</th></tr>
+        <tr v-for="d in backlog.approved_unexecuted" :key="d.decision_id">
+          <td class="mono">{{ d.decision_id }}（{{ d.vuln_type }} / {{ d.function_name }}）</td>
+          <td>{{ d.risk_level }}</td><td>{{ d.approved_by }}</td>
+          <td class="mono">{{ short(d.evidence_anchor) }}</td>
+          <td><button class="small" @click="resumeScan(d.scan_id)">续跑</button></td>
+        </tr>
+      </table>
       <table v-if="backlog && backlog.pending_targets.length">
         <tr><th>待审批目标/批次</th><th>提交人</th><th>所需角色</th><th>授权依据</th></tr>
         <tr v-for="t in backlog.pending_targets" :key="t.target_id">
@@ -156,7 +178,7 @@ const router = useRouter()
 const targets = ref([]), scans = ref([]), targetId = ref(''), result = ref('')
 const scanId = ref(String(route.params.scanId || ''))
 const conclusions = ref([]), metrics = ref(null), chain = ref(null), err = ref('')
-const backlog = ref(null), handoffMsg = ref(null)
+const backlog = ref(null), handoffMsg = ref(null), resumeMsg = ref(null)
 const stateFilter = ref(String(route.query.state || ''))
 const sevFilter = ref(String(route.query.sev || ''))
 const typeFilter = ref(String(route.query.type || ''))
@@ -330,6 +352,24 @@ async function sealHandoff() {
     }
     await loadBacklog()
   } catch (e) { handoffMsg.value = { ok: false, text: e.message } }
+}
+
+// 续跑：新建子扫描（parent_scan_id），旧扫描与证据不变；随后切换到子扫描视图
+async function resumeScan(id) {
+  resumeMsg.value = null
+  try {
+    const r = await post(`/scans/${id}/resume`, {})
+    scanId.value = r.scan_id
+    result.value = JSON.stringify(r, null, 2)
+    await router.replace({ path: '/scans/' + r.scan_id, query: viewQuery.value })
+    await refresh()
+    await loadBacklog()
+    resumeMsg.value = {
+      ok: true,
+      text: `已续跑为 ${r.scan_id}（父扫描 ${id}）：跳过已执行 ${r.resume?.skipped_executed ?? 0} · `
+        + `沿用已批准 ${r.resume?.inherited_approved ?? 0} · 新执行 ${r.auto_executed ?? 0}`,
+    }
+  } catch (e) { resumeMsg.value = { ok: false, text: e.message } }
 }
 
 async function dl(fmt) {
