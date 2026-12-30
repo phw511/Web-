@@ -68,7 +68,7 @@
 | `canary-voucher-index-480.csv` | 480 | ③ 凭证编号、路线、轮次、样本、配对号、请求数、命中次数、验证方式、完整性、摘要、恢复校验、异常情况 |
 | `vault-integrity-check.json` | — | digest 与 HMAC 重算 480/480 通过、密钥指纹、索引摘要 |
 | `testbed-reset-audit.csv/.jsonl`、`testbed-reset-audit-summary.json` | 480 | ④ 恢复原始记录与汇总 |
-| `experiment-anomalies.csv/.md/.jsonl` | 45 条 | ④ 异常汇总（提示级 30、关注级 15、失败级 0） |
+| `experiment-anomalies.csv/.md/.jsonl` | 45 条 | ④ 异常汇总（提示级：候选未确认 15、审批挂起 15；关注级：审批挂起 15；失败级 0） |
 | `independent-review-and-signoff.md/.json` | — | ⑤ B 核证据链重算与锚点匹配、金库复核、恢复审计核对、复判表、盲评与签署状态 |
 | `environment-and-versions.md/.json` | — | 平台/靶场/模型/预算/脚本摘要（B 组 v1.1.14 源码树摘要 `a30b9c91…32dd3`） |
 | `metrics-recalculation-summary.json` | — | 双轨四路指标与资源合计 |
@@ -87,7 +87,7 @@
 ## 五、盲评与复算衔接
 
 1. 盲评方仅使用 `blind-review/`：按匿名配对号（P001–P160）与匿名组别码（G-01–G-04）独立出具逐配对意见并封存。
-2. 封存后由保管方用 `recalculation/sealed-pairing-map.json` 解盲，与 `01/02` 的真实组别与判定逐条对齐复算。
+2. 封存后由保管方用 `recalculation/sealed-pairing-map.json` 解盲，与复算包 `round-results-480.csv` / `majority-results-160.csv` 的真实组别与判定逐条对齐复算。
 3. 当前状态：盲评意见未提交、外部签字/盖章待签（`06_独立复核与签署情况.md` 第五节已如实登记）；现有复核记录为值守方自动核验（证据链、金库、恢复、复判）。
 
 ## 六、局限
