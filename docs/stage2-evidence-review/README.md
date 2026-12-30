@@ -1,59 +1,33 @@
-# Stage 2 — Per-Sample Evidence Review Package
+# 阶段二交付物：盲评材料与结果复算材料（分开存放，英文命名 / 中文内容）
 
-This directory consolidates the Stage 2 deliverables for the controlled cross-group evaluation of
-`Web--main` v1.1.14 (ADR-0018: `owns_resources` propagation + object-ID-normalized content diff)
-against the clean baseline platform, on `formal-testbed-v1.0.0`.
+- 测试：正式集 40 样本 × 四路（A原生、B原生、A壳×B核、B壳×A核）× 三轮 = 480 次运行，B 组平台为 `Web--main` v1.1.14（IDOR `owns_resources` + 对象内容差分修复），A 组平台为干净包（收敛保护版），靶场 `formal-testbed-v1.0.0`，同一 DeepSeek `deepseek-chat`；每样本前受控恢复并写审计，第三方 Canary 金库值守进程逐样本旁路观测并封签凭证。
+- `blind-review/`：仅供盲评——隐藏组别（匿名组别码 G-01–G-04）、原始判定、复判、最终成绩、真值；保留匿名配对号与样本编号。
+- `recalculation/`：仅供复算——真实组别、原始/复判判定、480 凭证索引、恢复审计、异常记录、独立复核记录与配对映射；不含真值列与 Canary 明文。
+- 两侧通过匿名配对号 `P001–P160` 关联；盲评意见封存后再用 `recalculation/sealed-pairing-map.json` 解盲复算。
+- 全部材料不含 Canary 明文、真实答案、账号密钥及原始敏感响应；完整性见 `SHA256SUMS.txt`（25 条，`.gitattributes` 设 `* -text` 保证逐字节一致）。
 
-**Scope:** 4 routes × 3 rounds × 40 samples = **480** per-round runs, 160 majority-merged pairs.
-All runs used the same DeepSeek `deepseek-chat` (temperature 0), controlled per-sample testbed
-reset, and a third-party Canary vault sidecar. Scoring policy: dual-track (original and
-independent rejudge reported side by side), dual-record (no merge adjudication), full rejudge,
-per-sample 3-round majority vote.
+## 目录与文件名映射
 
-## Layout
-
-| Path | Purpose |
+| 英文路径 | 对应原中文文件 / 用途 |
 |---|---|
-| `REPORT.md` | Consolidated English report (execution, results, comparison, verification, limitations) |
-| `blind-review/` | **Blind evaluation only** — hides real group names, original verdicts, rejudge verdicts, scores, ground truth and notes; retains pair IDs (`P001`–`P160`) and sample IDs (`S001`–`S040`) |
-| `recalculation/` | **Result recalculation only** — real groups, original/rejudge verdicts, 480 redacted Canary vouchers, vault integrity, reset audit, anomalies, independent review, environment, sealed pairing map |
-| `SHA256SUMS.txt` | SHA-256 checksums for every file in this package |
+| `README.md` | 总览（本文件） |
+| `REPORT.md` | 阶段二复核报告（整合自 `阶段二复核报告.md`） |
+| `SHA256SUMS.txt` | 全部文件 SHA-256 校验 |
+| `blind-review/README.md` | 原 `A_盲评材料/README.md` |
+| `blind-review/round-results-480.csv` | 原 `01_逐轮运行结果-480盲态.csv` |
+| `blind-review/majority-results-160.csv` | 原 `02_三轮多数归并结果-160盲态.csv` |
+| `blind-review/redacted-evidence-index-480.csv` / `.jsonl` | 原 `03_脱敏证据索引-盲态.csv/.jsonl` |
+| `recalculation/README.md` | 原 `B_结果复算材料/README.md` |
+| `recalculation/sealed-pairing-map.json` | 原 `00_配对映射表-封存.json`（封存） |
+| `recalculation/round-results-480.csv` | 原 `01_逐轮运行结果-480.csv` |
+| `recalculation/majority-results-160.csv` | 原 `02_三轮多数归并结果-160.csv` |
+| `recalculation/canary-voucher-index-480.csv` | 原 `03_Canary脱敏核验凭证索引-480.csv` |
+| `recalculation/vault-integrity-check.json` | 原 `03_凭证金库完整性校验.json` |
+| `recalculation/testbed-reset-audit.csv` / `.jsonl` | 原 `04_靶场恢复审计记录.csv/.jsonl` |
+| `recalculation/testbed-reset-audit-summary.json` | 原 `04_恢复审计汇总.json` |
+| `recalculation/experiment-anomalies.csv` / `.jsonl` / `-summary.md` | 原 `05_实验异常记录.csv/.jsonl`、`05_实验异常记录-汇总.md` |
+| `recalculation/independent-review-and-signoff.md` / `.json` | 原 `06_独立复核与签署情况.md/.json` |
+| `recalculation/environment-and-versions.md` / `.json` | 原 `07_运行环境和版本信息.md/.json` |
+| `recalculation/metrics-recalculation-summary.json` | 原 `08_指标复算汇总.json` |
 
-### `blind-review/`
-
-| File | Rows | Description |
-|---|---:|---|
-| `round-results-480.csv` | 480 | Objective per-round metrics: pair ID, anonymous group (`G-01`–`G-04`), round, sample ID, in-window request count, Canary/config-rule hit counts, voucher integrity, LLM calls, tokens, wall time, approvals, steps. **No verdict columns.** |
-| `majority-results-160.csv` | 160 | Per-pair 3-round objective totals and voucher completeness. **No merged verdict.** |
-| `redacted-evidence-index-480.csv` / `.jsonl` | 480 | Candidate/attempt counts, categories, verification executions, evidence-chain record counts, integrity check, signature anchor, redacted note. No response bodies, no verdict labels, no group names. |
-| `README.md` | — | Blind-package notes |
-
-### `recalculation/`
-
-| File | Rows | Description |
-|---|---:|---|
-| `sealed-pairing-map.json` | — | Sealed mapping: pair ID ↔ route × sample, anonymous group ↔ route. **Open only after blind opinions are sealed.** |
-| `round-results-480.csv` | 480 | Requirement 1: all 480 per-round results including `not_confirmed` / `incomplete`, original conclusion, original label, rejudge label/detail, voucher ID and integrity, reset check, counters and notes |
-| `majority-results-160.csv` | 160 | Requirement 2: 3-round majority results with pair IDs, per-round conclusions, majority states, labels, hit rounds and totals |
-| `canary-voucher-index-480.csv` | 480 | Requirement 3: voucher ID, route, round, sample, pair ID, request count, hit counts, verification method, integrity, digest, reset check, anomalies |
-| `vault-integrity-check.json` | — | Recomputed SHA-256 digest and HMAC for all 480 vouchers (480/480 pass), vault key fingerprint, index digest |
-| `testbed-reset-audit.csv` / `.jsonl`, `testbed-reset-audit-summary.json` | 480 | Requirement 4: controlled-reset audit and summary |
-| `experiment-anomalies.csv` / `.jsonl`, `experiment-anomalies-summary.md` | 45 | Requirement 4: experiment anomaly log (0 failure-level events) |
-| `independent-review-and-signoff.md` / `.json` | — | Requirement 5: B-core evidence-chain recomputation and anchor match, vault HMAC check, reset audit check, rejudge summary, blind-review and sign-off status |
-| `environment-and-versions.md` / `.json` | — | Platform/testbed/model/budget/source-tree digests (B platform v1.1.14) |
-| `metrics-recalculation-summary.json` | — | Dual-track metrics and resource totals for independent recalculation |
-| `README.md` | — | Recalculation-package notes |
-
-## Separation workflow
-
-1. Reviewers use **`blind-review/`** only and seal their per-pair blind opinions.
-2. The custodian then opens **`recalculation/sealed-pairing-map.json`** to deblind and recalculate against `round-results-480.csv` / `majority-results-160.csv`.
-3. External human signature/stamp and blind opinions are still pending and are recorded as such in `independent-review-and-signoff.md`.
-
-## Compliance
-
-No Canary plaintext, ground-truth column, account passwords, API keys, vault HMAC key, or raw
-sensitive response bodies are included in this directory. Full vouchers (which contain Canary
-plaintext and per-request digests) remain with the third-party custodian under `vault/vouchers/`.
-Evidence CSV/JSON files are copied verbatim from the Stage 2 deliverables so their original
-audit semantics are preserved; Chinese column headers and notes are retained intentionally.
+数据文件逐字节复制自阶段二交付物（中文表头与备注保留以维持审计语义），仅文件名统一为英文；叙述性文档为整合后的中文版。

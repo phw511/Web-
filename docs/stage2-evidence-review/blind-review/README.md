@@ -1,16 +1,13 @@
-# Blind Review Package
+# A_盲评材料（盲态版）
 
-Use **this directory only** for blind evaluation. Real route/group names, original verdicts,
-rejudge verdicts, final scores, ground truth and notes are hidden. Anonymous group codes
-(`G-01`–`G-04`) are randomly permuted; pair IDs (`P001`–`P160`) are randomly assigned and shared
-with the recalculation package so sealed opinions can later be deblinded.
+本目录只含**盲评用**材料：已隐藏真实组别（路线名替换为匿名组别码 G-01–G-04）、原始结论/原始判定/复判判定/最终成绩/真值/备注；保留匿名配对号（P001–P160，随机分配）与样本编号（S001–S040）、轮次。
 
-| File | Rows | Content |
+| 文件 | 行数 | 内容 |
 |---|---:|---|
-| `round-results-480.csv` | 480 | Per-round objective counters only (no conclusion column) |
-| `majority-results-160.csv` | 160 | Per-pair 3-round objective totals and voucher completeness (no merged verdict) |
-| `redacted-evidence-index-480.csv` / `.jsonl` | 480 | Redacted evidence index: attempt counts, categories, verification executions, evidence-chain records, integrity, signed anchor, redacted note |
+| `round-results-480.csv` | 480 | 四组×三轮×40 样本逐轮客观量：窗口内请求数、Canary 命中数、配置规则命中数、凭证完整性、LLM 调用数、Tokens、样本耗时、审批数、步数；**无结论列** |
+| `majority-results-160.csv` | 160 | 每个「匿名组别×样本」的三轮客观量合计与三轮凭证完整性；**归并结论与判定列已隐藏** |
+| `redacted-evidence-index-480.csv` / `.jsonl` | 480 | 每轮每样本的证据索引（候选/尝试条目数、涉及类别、验证执行次数、证据链记录数、完整性校验、锚点签名、脱敏说明）；不含响应正文、不含判定标签、不含组别 |
 
-Excluded: Canary plaintext, ground truth, credentials/keys, raw sensitive response bodies,
-platform identifiers. After sealing blind opinions, use
-`../recalculation/sealed-pairing-map.json` to deblind and recalculate.
+**未包含**：Canary 明文、真实答案（真值）、账号/密钥/令牌、原始敏感响应正文、任何平台标识。
+
+**与复算材料的衔接**：本目录所有行均带匿名配对号 `配对号`；`../recalculation/sealed-pairing-map.json` 保存「配对号 ↔ 组别×样本」与「匿名组别码 ↔ 真实路线」。盲评意见封存后，由保管方用映射表解盲并复算。
