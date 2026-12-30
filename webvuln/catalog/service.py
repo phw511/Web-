@@ -93,6 +93,14 @@ class CatalogService:
                 "特征可靠确认，需要第三方随公开包下发标注文件，并通过 "
                 "--lfi-markers（或 API 的 lfi_markers 参数）导入"
             )
+        # v1.1.14：清单账号声明的资源编号（含他人资源）作为 IDOR 发现线索透传，
+        # 检测器仍须完成对象性差分与双身份对照，线索本身不构成证据。
+        resource_ids = sorted({
+            str(rid).strip()
+            for account in bundle.accounts
+            for rid in (account.get("owns_resources") or [])
+            if str(rid).strip()
+        })
         try:
             target = self.authorizer.submit_target(
                 username, bundle.origin, bundle.scope_paths(), {},
@@ -100,6 +108,7 @@ class CatalogService:
                 auth_headers_a=auth_a, auth_headers_b=auth_b,
                 catalog_batch_id=batch_id,
                 lfi_markers=markers,
+                owns_resources=resource_ids,
             )
         except AuthorizationError as exc:
             # 同一 origin 重复导入是常见误操作：给出批次号指向而不是干巴巴报错

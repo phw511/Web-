@@ -37,10 +37,13 @@ v10（v1.1.13）：
     - `scans.parent_scan_id`：续跑扫描指向被续跑的中断扫描（空串 = 普通扫描）；
     - `budget_state` 表：等待审批的预算暂停状态（墙钟时间与已暂停秒数）落库，
       进程重启后仍能恢复暂停状态并继续累计，不再随内存丢失。
+v11（v1.1.14）：
+    - `targets.owns_resources`：公开清单 `accounts[].owns_resources` 汇总的
+      对象编号线索（JSON 列表），供 IDOR 检测器发现"他人资源"编号。
 """
 import sqlite3
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 def cols(c, t):
@@ -159,4 +162,6 @@ CREATE TABLE IF NOT EXISTS budget_state(
   paused_seconds REAL NOT NULL DEFAULT 0,
   approval_wait_seconds REAL NOT NULL DEFAULT 0
 );""")
+    if v < 11:
+        add(c, "targets", "owns_resources", "TEXT NOT NULL DEFAULT '[]'")
     c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

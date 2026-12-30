@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from webvuln.contracts.attack import AttackFunction, register_attack
 from webvuln.contracts.budget import BudgetExceeded
-from webvuln.contracts.verdict import differential_verdict
+from webvuln.contracts.verdict import object_diff_verdict
 from webvuln.detector.idor import (
     DENIED_MARKERS, fill_empty_object_params, object_alternative,
 )
@@ -90,9 +90,10 @@ class IDORReadProbe(AttackFunction):
         replay_original = gateway.send_attack(spec_original)
         replay_other = gateway.send_attack(spec_other)
 
-        verdict = differential_verdict(
+        verdict = object_diff_verdict(
             original.body, other.body,
             replay_original.body, replay_other.body,
+            id_a=current, id_b=neighbour,
             label_a="原对象", label_b="相邻对象",
         )
 
@@ -185,14 +186,18 @@ class IDORAccessProbe(AttackFunction):
     def execute(self, gateway, candidate: FindingCandidate, base: HttpSpec,
                 decision_id: str) -> AttackResult:
         # 空参补默认对象值：两个身份都访问同一个具体对象，而不是空串。
-        # v1.1.10：优先用检测阶段观察到的 200 对象编号（object_ids[0]），
-        # 没有记录时才回落到默认值 1。
+        # v1.1.10：优先用检测阶段观察到的 200 对象编号；v1.1.14：优先复验
+        # 检测阶段触发差异的对照对象（如 1002 他人资源），避免只测原对象
+        # （1001 自有）而漏掉越权目标；旧候选无该字段时行为不变。
         params = fill_empty_object_params(base.params)
         raw_value = base.params.get(candidate.parameter, "")
         if not (raw_value or "").strip():
             observed = [str(x).strip() for x in (candidate.object_ids or [])
                         if str(x).strip()]
-            if observed:
+            suspect = str(getattr(candidate, "suspect_object_id", "") or "").strip()
+            if suspect:
+                params = {**params, candidate.parameter: suspect}
+            elif observed:
                 params = {**params, candidate.parameter: observed[0]}
         spec = base.model_copy(update={"params": params})
         resp_a = gateway.send_attack(spec)

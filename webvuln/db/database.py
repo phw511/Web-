@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS targets(
   expires_at TEXT,
   allow_private INTEGER DEFAULT 0,
   catalog_batch_id TEXT NOT NULL DEFAULT '',  -- v1.1.8：清单导入批次（手工注册为空）
-  lfi_markers TEXT NOT NULL DEFAULT '[]'      -- v1.1.9：清单声明的 LFI 成功标记（JSON 列表）
+  lfi_markers TEXT NOT NULL DEFAULT '[]',     -- v1.1.9：清单声明的 LFI 成功标记（JSON 列表）
+  owns_resources TEXT NOT NULL DEFAULT '[]'   -- v1.1.14：清单账号声明的资源编号线索（JSON 列表）
 );
 CREATE TABLE IF NOT EXISTS scans(
   id TEXT PRIMARY KEY,

@@ -8,7 +8,7 @@
 | 表 | 用途 | 主键 | 关键约束 |
 |---|---|---|---|
 | `users` | 账号与角色 | `username` | `role ∈ {admin,submitter,approver,signer}`；密码 PBKDF2-SHA256(200k) |
-| `targets` | 授权目标 | `id` | `url` 唯一（规范化 origin）；`status ∈ {pending,approved,rejected}` |
+| `targets` | 授权目标 | `id` | `url` 唯一（规范化 origin）；`status ∈ {pending,approved,rejected}`；`auth_headers_a/b`、`catalog_batch_id`、`lfi_markers`、`owns_resources`（v1.1.14，清单账号声明的资源编号线索，JSON 列表） |
 | `scans` | 扫描运行 | `id` | `status ∈ {running,finished,stopped_budget,incomplete,failed}`；`parent_scan_id`（v1.1.13，续跑子扫描指向父扫描，默认 `''`，索引 `idx_scans_parent`） |
 | `candidates` | 检测候选 | `id` | 关联 `scan_id`、`target_id` |
 | `decisions` | Agent 决策 | `id` | 关联 `candidate_id`；含 `risk_level`、`decision_source`、`cache_hit` |
@@ -106,7 +106,8 @@ prev_hash_0 = "GENESIS"
 
 ## 6. 迁移策略（当前）
 
-> 当前 `SCHEMA_VERSION = 10`（v1.1.13：`scans.parent_scan_id` + `idx_scans_parent` + `budget_state`）。
+> 当前 `SCHEMA_VERSION = 11`（v1.1.13：`scans.parent_scan_id` + `idx_scans_parent` + `budget_state`；
+> v1.1.14：`targets.owns_resources`）。
 > 注意：新列的索引不能写在 `SCHEMA` 里（旧库先 `executescript(SCHEMA)` 再跑迁移，会报 no such column），
 > 须在 `db/migrations.py` 的对应版本分支中创建。
 
@@ -119,3 +120,7 @@ prev_hash_0 = "GENESIS"
 
 迁移的验收口径：`tests/test_migrations.py` 用一份 v0.2.0 结构的旧库验证
 "数据一条不少 + 新列以默认值补齐 + 迁移可重复执行"。
+
+> v1.1.14 候选补充字段：`FindingCandidate.suspect_object_id`（默认 `''`），仅当对照对象属于清单
+> `owns_resources` 时写入，供 `IDORAccessProbe` 优先复验；`object_diff_verdict` 为 IDOR 专用的
+> 对象编号归一化 + 内容差分判据，与 `differential_verdict` 共用稳定性与长度差口径。

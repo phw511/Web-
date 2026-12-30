@@ -259,6 +259,10 @@ class TargetRegistration(BaseModel):
     # v1.1.9：清单侧声明的 LFI 成功标记（样本 lfi_markers 或旁路标注文件汇总）。
     # 与通用系统文件特征叠加使用，未声明时为空列表，行为退回通用特征表。
     lfi_markers: list[str] = Field(default_factory=list)
+    # v1.1.14：公开清单 accounts[].owns_resources 汇总的对象编号线索。
+    # 只是"真实存在的对象编号"提示（含其他角色的资源），本身不构成越权证据；
+    # 检测器仍须完成对象性差分与双身份对照才能确认。
+    owns_resources: list[str] = Field(default_factory=list)
 
     @property
     def has_dual_identity(self) -> bool:
@@ -292,6 +296,9 @@ class FindingCandidate(BaseModel):
     # v1.1.10：IDOR 检测阶段实际观察到 200 的对象编号（按确认顺序，首个为
     # 原对象、次个为对照对象）。探针据此选取对象，不再假设对象从 1 开始。
     object_ids: list[str] = Field(default_factory=list)
+    # v1.1.14：检测阶段触发对象差异的"对照对象"编号（object_ids 里的次个）。
+    # 双身份探针优先复验它，避免只测原对象而漏掉越权目标；空串兼容旧候选。
+    suspect_object_id: str = ""
 
 
 class AttackFunctionMeta(BaseModel):

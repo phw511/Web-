@@ -286,6 +286,8 @@ scripts/    verify.cmd / verify.ps1 / apply-upgrade.* / rollback.py / gen_keys.p
      `python -m webvuln.cli resume --scan <id> --user <u>` 或 `POST /api/scans/{id}/resume`
      新建续跑子扫描（`parent_scan_id`）：旧扫描与证据不变、已执行攻击不重发、已批准决策沿用原审批、
      待审批项仍由审批人处理（只交接不代批）；预算状态（含审批暂停）落 `budget_state` 表，重启自动校准；
+     v1.1.14（`ADR-0018`）把清单 `accounts[].owns_resources` 透传为 IDOR 对象编号线索并新增
+     对象内容差分判据 `object_diff_verdict`，修复同模板不同对象体量接近导致的越权漏报；
    - 离线靶场 `lab-eval` 是"5 类漏洞 × 5 参数"的回归基准（实测约 214 次 HTTP），
      在 `lab/runner.py` 中显式把请求上限放宽到 400，不适用正式样本的 50 次口径；
      正式口径的强制由 `test_budget.py`、`test_contract_v115.py` 与 `WEBVULN_VULN_SCOPE` 专项演示。

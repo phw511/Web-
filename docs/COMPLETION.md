@@ -1,7 +1,7 @@
 # 六项交付完成情况对照
 
 > 对应课程"完成情况"勾选项（共 6 项）。本表只写**仓库里真实存在**的文件与**实测**结果。
-> 最后核对时间：2026-12-24　版本：**1.1.13**
+> 最后核对时间：2026-12-30　版本：**1.1.14**
 
 ## 总览
 
@@ -9,7 +9,7 @@
 |---|---|---|---|
 | 1 | 需求 | 完成 | `brief/requirements.md` |
 | 2 | 规约 | 完成 | `design/spec/contracts.md`、`data-model.md`、`behavior.md` |
-| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0017` |
+| 3 | ADR（含前置调研） | 完成 | `design/adr/ADR-0001…0018` |
 | 4 | 项目级 Harness | 完成 | `AGENTS.md`、`CONTRIBUTING.md`、`docs/conventions/*`、`tests/test_architecture.py` |
 | 5 | Global / Plan / Tasks | 完成 | `global.md`、`plan.md`、`tasks/T-01…T-12` |
 | 6 | 可执行/验证的部分代码 + 评测证据 | 完成 | `webvuln/`、`tests/`（493 passed）、`eval/evidence-1.0.2.md`、本文 §8 |
@@ -280,3 +280,41 @@ dist/assets/index-5YsN-VNH.js   150.16 kB │ gzip: 57.25 kB
 - 交接包 `backlog.json` 为明文快照（含目标 URL、接口路径与状态），不含私钥、证据主密钥或口令；
 - 未引入新的第三方运行期依赖或前端依赖；`verify_bundle.py` 仍只依赖标准库 + cryptography；
 - 未对浏览器端做自动化 E2E 测试（完成后端接口与构建验证，接口行为由 `test_resume_http_api_and_roles` 覆盖）。
+
+## 11. v1.1.14：IDOR 资源归属线索与对象内容差分（2026-12-30，Windows 11 + Python 3.13.12）
+
+> 设计依据见 `design/adr/ADR-0018-idor-owns-resources-and-content-diff.md`。
+> 起因：正式集四路三轮 + Canary 独立复判报告中，B 核两路越权类 0/5（S002/S007/S010/S013/S030，
+> 第 4 轮 B 原生补测 5/5 复现），根因是清单 `accounts[].owns_resources` 线索未透传、
+> 且 1001/1002 响应长度差约 11% 未达 IDOR 的 20% 长度差阈值。
+
+### 11.1 改动摘要
+
+| 缺口 | 处理 |
+|---|---|
+| 清单声明的 `owns_resources` 未进检测器 | 迁移 v11 新增 `targets.owns_resources`；`CatalogService` 汇总 `accounts[].owns_resources` → `AuthorizerService.submit_target` 落库 → `TargetRegistration` → `IDORDetector` 的 `hint_ids`（排在 3..5 之前优先探测） |
+| 同模板不同对象体量接近被判无差异 | `contracts/verdict.py` 新增 `object_diff_verdict`（单点定义，检测器与攻击函数共用）：保留重放逐字节一致与长度差判据，长度差未达标时把明确给出的 `id_a`/`id_b` 归一化为 `<ID>`，归一化后正文仍不同才判对象性成立 |
+| 双身份探针复验自有对象 | `FindingCandidate` 新增 `suspect_object_id`（默认空串）；仅当对照对象属于清单声明资源时标注，`IDORAccessProbe` 优先复验它，旧候选与通用相邻对象发现维持 `object_ids[0]` 口径 |
+
+### 11.2 实测输出（命令与结果）
+
+```text
+$ python -m pytest -q
+520 passed, 1 skipped, 1 warning in 69.75s (0:01:09)
+# 基线 v1.1.13 为 514 passed, 1 skipped；新增 6 条 test_idor_owns_resources.py，未改既有断言
+
+$ python -m pytest tests/test_idor_owns_resources.py -q
+6 passed in 2.73s
+
+$ python -m webvuln.cli sim-demo --out <tmp>
+exit=0，产出 report.html / report.txt / report.md / report.json（离线闭环未断）
+
+# 仿正式集 access_control 语义（5 阳性 + 5 阴性，预算 50 请求/样本）：
+# 每样本 39 次请求（原 33 次，+6），5/5 阳性 CONFIRMED，5/5 阴性无 IDOR 结论
+```
+
+### 11.3 明确边界（未做）
+
+- 未重跑正式集四路三轮、未修改已有实验报告与 Canary 凭证；本修复只针对越权类候选生成与对象性判定；
+- `owns_resources` 只是对象编号线索，双身份逐字节对照仍是确认越权的必要条件；
+- 清单未声明 `accounts[].owns_resources` 时行为与 v1.1.13 一致；未引入新第三方依赖。

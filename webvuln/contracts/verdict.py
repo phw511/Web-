@@ -180,6 +180,55 @@ def differential_verdict(
     )
 
 
+def object_diff_verdict(
+    body_a: str,
+    body_b: str,
+    replay_a: str,
+    replay_b: str,
+    *,
+    id_a: str = "",
+    id_b: str = "",
+    label_a: str = "原对象",
+    label_b: str = "相邻对象",
+) -> DiffVerdict:
+    """对象引用差分（IDOR 专用，检测器与攻击函数共用）。
+
+    在 `differential_verdict` 的稳定性与长度差判据之上补一条内容判据：
+    两个不同对象的响应往往体量接近（如同一 JSON 模板只换了 `id` 与 `data`），
+    长度差达不到 20% 阈值，但把两侧响应里的对象编号归一化为 `<ID>` 之后
+    正文仍不同——这才是"参数真的指向不同对象"的证据。
+
+    只替换明确给出的 `id_a` / `id_b`（长的先替换），因此"原样回显 id"的
+    页面归一化后正文一致，不会被误判成越权；稳定性要求与原判据一致，
+    响应不稳定的页面一律不命中（宁可漏报）。
+    """
+    base = differential_verdict(body_a, body_b, replay_a, replay_b,
+                                label_a=label_a, label_b=label_b)
+    if base.matched or "响应不稳定" in base.reason or (not body_a and not body_b):
+        return base
+    ids = sorted({str(x).strip() for x in (id_a, id_b) if str(x).strip()},
+                 key=len, reverse=True)
+    if not ids:
+        return base
+
+    def normalize(text: str) -> str:
+        out = text or ""
+        for oid in ids:
+            out = out.replace(oid, "<ID>")
+        return out
+
+    norm_a, norm_b = normalize(body_a), normalize(body_b)
+    if norm_a != norm_b:
+        return DiffVerdict(
+            True,
+            f"{label_a}/{label_b} 响应长度 {len(body_a)}/{len(body_b)} 字节，"
+            f"差异 {base.ratio:.0%} 未达长度阈值，但归一化对象编号后正文仍不同，"
+            "且重放逐字节一致",
+            base.ratio,
+        )
+    return base
+
+
 def _normalized(text: str) -> str:
     """HTML 反转义 + 空白折叠。
 

@@ -64,6 +64,7 @@ def _row_to_target(row: dict) -> TargetRegistration:
         # 也能读出来（宁可批次号丢失，也不让整个目标列表打不开）。
         catalog_batch_id=row.get("catalog_batch_id") or "",
         lfi_markers=_json_list(row.get("lfi_markers")),
+        owns_resources=_json_list(row.get("owns_resources")),
     )
 
 
@@ -79,11 +80,14 @@ class AuthorizerService(Authorizer):
         auth_headers_b: Optional[dict] = None,
         catalog_batch_id: str = "",
         lfi_markers: Optional[list[str]] = None,
+        owns_resources: Optional[list[str]] = None,
     ) -> TargetRegistration:
         origin = EgressGateway.origin_of(url)
         if self.db.one("SELECT id FROM targets WHERE url = ?", (origin,)):
             raise AuthorizationError(f"目标已存在: {origin}")
         markers = [str(m).strip() for m in (lfi_markers or []) if str(m).strip()]
+        resource_ids = sorted({str(m).strip() for m in (owns_resources or [])
+                               if str(m).strip()})
         reg = TargetRegistration(
             id=uid("tgt"), url=origin, scope_paths=scope_paths or ["/"],
             base_params=base_params, justification=justification,
@@ -93,18 +97,20 @@ class AuthorizerService(Authorizer):
             auth_headers_b=dict(auth_headers_b or {}),
             catalog_batch_id=catalog_batch_id,
             lfi_markers=markers,
+            owns_resources=resource_ids,
         )
         self.db.execute(
             "INSERT INTO targets(id,url,scope,base_params,justification,status,"
             "submitted_by,submitted_at,allow_private,auth_headers_a,auth_headers_b,"
-            "catalog_batch_id,lfi_markers) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "catalog_batch_id,lfi_markers,owns_resources) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (reg.id, reg.url, json.dumps(reg.scope_paths),
              json.dumps(reg.base_params), justification, reg.status.value,
              username, reg.submitted_at, int(allow_private),
              json.dumps(reg.auth_headers_a, ensure_ascii=False),
              json.dumps(reg.auth_headers_b, ensure_ascii=False),
              catalog_batch_id,
-             json.dumps(markers, ensure_ascii=False)),
+             json.dumps(markers, ensure_ascii=False),
+             json.dumps(resource_ids, ensure_ascii=False)),
         )
         return reg
 

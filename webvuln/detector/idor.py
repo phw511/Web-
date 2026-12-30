@@ -29,11 +29,23 @@ v1.1.0 的判据是"换一个对象 id 后响应内容不同且可复现"。可�
   编号做相邻对象互比；
 - 检测阶段观察到的 200 编号写入候选 `object_ids`，审批后的两个 IDOR 探针
   按该编号复验，不再从 1 猜起。
+
+## v1.1.14：清单声明的资源归属编号 + 内容差分
+
+正式集公开清单的 `target.accounts[].owns_resources` 明确列出角色拥有的
+对象编号（如 `user_std: ['1001']`、`user_mgr: ['1002']`），但样本描述里
+没有编号线索；检测器原先只探 1..5 与描述线索，导致"他人资源 1002"从未
+被请求。现在把 `target.owns_resources` 与端点 `id_hints` 合并作为发现线索，
+优先探测清单声明的真实对象编号。
+
+同时改用 `object_diff_verdict`：同一 JSON 模板换 id/data 时两个对象响应
+长度接近（达不到 20% 长度差阈值），归一化对象编号后正文仍不同即可确认
+对象性；双身份对照口径不变，仍须证明"身份 B 读到了同一对象"。
 """
 from __future__ import annotations
 
 from webvuln.contracts.detector import BaseDetector
-from webvuln.contracts.verdict import differential_verdict
+from webvuln.contracts.verdict import object_diff_verdict
 from webvuln.detector.failures import PROBE_FAILURES
 from webvuln.models.schemas import (
     FindingCandidate, HttpSpec, VulnType, now_iso, uid,
@@ -120,7 +132,12 @@ class IDORDetector(BaseDetector):
         raw_params = dict(base_a.params)
         empty_params = [k for k, v in raw_params.items()
                         if not (v or "").strip()]
-        hint_ids = _ordered_ids(getattr(base, "id_hints", ()) or ())
+        # v1.1.14：清单声明的资源归属编号（如 1001/1002）是真实对象编号线索，
+        # 与端点说明/请求模板里的编号线索合并，排在通用 3..5 之前优先探测。
+        hint_ids = _ordered_ids(
+            getattr(target, "owns_resources", ()) or (),
+            getattr(base, "id_hints", ()) or (),
+        )
 
         # 空参先用默认对象值 "1" 重建基线（清单导入的样本参数值全是空串）。
         base_filled = base_a.model_copy(update={
@@ -142,9 +159,10 @@ class IDORDetector(BaseDetector):
                     continue
                 other, other_replay = other_pair
                 if other.status_code == 200:
-                    verdict = differential_verdict(
+                    verdict = object_diff_verdict(
                         baseline.body, other.body,
                         baseline_replay.body, other_replay.body,
+                        id_a=value, id_b=alt,
                         label_a="原对象", label_b=f"相邻对象({param}={alt})",
                     )
                     if verdict.matched and not _denied(other):
@@ -178,8 +196,9 @@ class IDORDetector(BaseDetector):
                 continue
             first, first_replay = baseline_pair
             second, second_replay = pair_two
-            verdict = differential_verdict(
+            verdict = object_diff_verdict(
                 first.body, second.body, first_replay.body, second_replay.body,
+                id_a="1", id_b="2",
                 label_a=f"对象({param}=1)", label_b=f"对象({param}=2)",
             )
             if verdict.matched and not _denied(first) and not _denied(second):
@@ -235,7 +254,7 @@ class IDORDetector(BaseDetector):
                 known[oid] = pair
             return pair
 
-        ids = _ordered_ids(DISCOVERY_RANGE[2:], hint_ids, exclude=("1", "2"))
+        ids = _ordered_ids(hint_ids, DISCOVERY_RANGE[2:], exclude=("1", "2"))
 
         if anchor_pair is not None and anchor_id:
             anchor_resp, anchor_replay = anchor_pair
@@ -246,8 +265,9 @@ class IDORDetector(BaseDetector):
                 resp, replay = pair
                 if resp.status_code != 200 or _denied(resp):
                     continue
-                verdict = differential_verdict(
+                verdict = object_diff_verdict(
                     anchor_resp.body, resp.body, anchor_replay.body, replay.body,
+                    id_a=anchor_id, id_b=oid,
                     label_a=f"对象({param}={anchor_id})",
                     label_b=f"对象({param}={oid})",
                 )
@@ -291,8 +311,9 @@ class IDORDetector(BaseDetector):
 
         first_id, first, first_replay = found[0]
         second_id, second, second_replay = found[1]
-        verdict = differential_verdict(
+        verdict = object_diff_verdict(
             first.body, second.body, first_replay.body, second_replay.body,
+            id_a=first_id, id_b=second_id,
             label_a=f"对象({param}={first_id})",
             label_b=f"对象({param}={second_id})",
         )
@@ -324,6 +345,11 @@ class IDORDetector(BaseDetector):
             response_excerpt=_excerpt(other.body),
             response_status=other.status_code,
             object_ids=list(object_ids or []),
+            # 仅当对照对象来自清单声明的资源归属线索时，显式指定给双身份探针
+            # 复验"他人资源"；通用相邻对象发现维持既有 object_ids[0] 口径。
+            suspect_object_id=(str(alt) if str(alt) in {
+                str(x).strip() for x in (getattr(target, "owns_resources", ()) or ())
+            } else ""),
         )
 
     @staticmethod

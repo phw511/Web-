@@ -1,5 +1,24 @@
 # 变更清单
 
+## v1.1.14（2026-12-30）：IDOR 资源归属线索透传 + 对象内容差分（正式集越权漏报修复）
+
+> 基准：v1.1.13。设计依据 `design/adr/ADR-0018-idor-owns-resources-and-content-diff.md`。
+> 实测：`python -m pytest -q` → **520 passed, 1 skipped**（78.76s；新增
+> `tests/test_idor_owns_resources.py` 5 条）；`sim-demo` 离线闭环 exit=0；
+> 仿正式集越权 5 阳性 + 5 阴性在 50 请求/样本预算下每样本 39 请求、5/5 CONFIRMED、
+> 5/5 阴性无结论（详见 `docs/COMPLETION.md` §11）。
+
+- 迁移 v11（`db/migrations.py`、`db/database.py`）：`targets.owns_resources` 列（JSON 列表，默认 `[]`）。
+- 线索透传（`models/schemas.py`、`authz/service.py`、`catalog/service.py`）：`TargetRegistration`
+  新增 `owns_resources`，清单导入汇总 `accounts[].owns_resources` 去重排序落库；
+  `FindingCandidate` 新增 `suspect_object_id`（默认空串）。
+- 判定口径（`contracts/verdict.py`）：新增 `object_diff_verdict`（对象编号归一化 + 内容差分，
+  保留重放稳定性与长度差判据），检测器与攻击函数单点共用。
+- 检测与探针（`detector/idor.py`、`attacker/attacks/idor_probe.py`）：`hint_ids` 合并
+  `target.owns_resources` 与 `base.id_hints` 并优先探测；`IDORAccessProbe` 优先复验
+  `suspect_object_id`；双身份对照与低危放行语义不变。
+- 版本号：`webvuln/__init__.py` 与 `Settings.app_version` 1.1.13 → **1.1.14**。
+
 ## v1.1.13（2026-12-24）：中断扫描续跑 + 交接清单四类覆盖 + 独立交接包 + 预算状态持久化
 
 > 基准：v1.1.12。设计依据 `design/adr/ADR-0017-resume-handoff-bundle-and-budget-persistence.md`。

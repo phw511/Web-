@@ -223,3 +223,16 @@ approval_wait_seconds` 写入 `budget_state` 表（UPSERT）。进程重启后�
   锚点 `scope=handoff`）要求 `backlog.json` 存在（缺失 `BUNDLE_INCOMPLETE`），计算其 SHA-256
   并用含 `backlog_sha256` 的字段集合验签；摘要与锚点不符报 `BACKLOG_HASH_MISMATCH`
   （即使重算 `SHA256SUMS` 仍被签名锚点拦截）。单扫描包输出字段与既有错误码口径不变。
+
+## 12. IDOR 资源归属线索与对象内容差分（v1.1.14 / ADR-0018）
+
+- **线索透传**：清单导入时 `CatalogService.import_catalog` 汇总 `target.accounts[].owns_resources`
+  去重排序，经 `AuthorizerService.submit_target` 落 `targets.owns_resources`（迁移 v11），
+  再随 `TargetRegistration` 交给 `IDORDetector`；与端点 `id_hints` 合并后优先于通用 3..5 探测。
+  线索本身不构成越权证据，仍须完成对象性差分与双身份对照（只有身份 A 时最高给 SUSPECTED）。
+- **对象性判据**：`contracts/verdict.py` 新增 `object_diff_verdict`，检测器与攻击函数共用。
+  保留 `differential_verdict` 的重放逐字节一致与 20% 长度差判据；长度差未达标时，
+  把明确给出的 `id_a`/`id_b` 替换为 `<ID>`，归一化后正文仍不同才判对象性成立
+  （覆盖同一 JSON 模板换 `id`/`data` 导致体量接近的场景；只回显编号的页面归一化后一致，不误报）。
+- **探针对象选择**：`FindingCandidate.suspect_object_id` 仅当对照对象属于清单声明资源时写入，
+  `IDORAccessProbe` 优先复验它，否则沿用 `object_ids[0]`（旧候选行为不变）。
