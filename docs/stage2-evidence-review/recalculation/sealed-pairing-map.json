@@ -1,0 +1,819 @@
+{
+ "说明": "匿名配对号/匿名组别与真实「路线 × 样本」的映射，仅存于复算材料；盲评意见封存后方可用于解盲复算。",
+ "pairing_seed": 20261230,
+ "group_seed": 20261231,
+ "group_code_to_route": {
+  "G-01": "B_shell_x_A_core",
+  "G-02": "A_native",
+  "G-03": "B_native",
+  "G-04": "A_shell_x_B_core"
+ },
+ "route_to_group_code": {
+  "B_shell_x_A_core": "G-01",
+  "A_native": "G-02",
+  "B_native": "G-03",
+  "A_shell_x_B_core": "G-04"
+ },
+ "pair_to_unit": {
+  "P001": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S015"
+  },
+  "P002": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S004"
+  },
+  "P003": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S035"
+  },
+  "P004": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S005"
+  },
+  "P005": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S020"
+  },
+  "P006": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S014"
+  },
+  "P007": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S028"
+  },
+  "P008": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S005"
+  },
+  "P009": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S036"
+  },
+  "P010": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S002"
+  },
+  "P011": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S026"
+  },
+  "P012": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S039"
+  },
+  "P013": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S029"
+  },
+  "P014": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S033"
+  },
+  "P015": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S010"
+  },
+  "P016": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S012"
+  },
+  "P017": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S020"
+  },
+  "P018": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S032"
+  },
+  "P019": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S024"
+  },
+  "P020": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S022"
+  },
+  "P021": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S006"
+  },
+  "P022": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S035"
+  },
+  "P023": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S019"
+  },
+  "P024": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S027"
+  },
+  "P025": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S016"
+  },
+  "P026": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S037"
+  },
+  "P027": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S013"
+  },
+  "P028": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S032"
+  },
+  "P029": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S030"
+  },
+  "P030": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S016"
+  },
+  "P031": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S008"
+  },
+  "P032": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S018"
+  },
+  "P033": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S030"
+  },
+  "P034": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S003"
+  },
+  "P035": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S038"
+  },
+  "P036": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S031"
+  },
+  "P037": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S004"
+  },
+  "P038": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S039"
+  },
+  "P039": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S033"
+  },
+  "P040": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S013"
+  },
+  "P041": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S012"
+  },
+  "P042": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S022"
+  },
+  "P043": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S020"
+  },
+  "P044": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S006"
+  },
+  "P045": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S037"
+  },
+  "P046": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S001"
+  },
+  "P047": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S005"
+  },
+  "P048": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S007"
+  },
+  "P049": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S001"
+  },
+  "P050": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S009"
+  },
+  "P051": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S034"
+  },
+  "P052": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S023"
+  },
+  "P053": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S026"
+  },
+  "P054": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S021"
+  },
+  "P055": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S015"
+  },
+  "P056": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S003"
+  },
+  "P057": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S029"
+  },
+  "P058": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S008"
+  },
+  "P059": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S004"
+  },
+  "P060": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S019"
+  },
+  "P061": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S035"
+  },
+  "P062": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S002"
+  },
+  "P063": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S027"
+  },
+  "P064": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S007"
+  },
+  "P065": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S036"
+  },
+  "P066": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S017"
+  },
+  "P067": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S039"
+  },
+  "P068": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S034"
+  },
+  "P069": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S031"
+  },
+  "P070": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S008"
+  },
+  "P071": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S028"
+  },
+  "P072": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S025"
+  },
+  "P073": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S004"
+  },
+  "P074": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S012"
+  },
+  "P075": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S036"
+  },
+  "P076": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S026"
+  },
+  "P077": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S022"
+  },
+  "P078": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S013"
+  },
+  "P079": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S040"
+  },
+  "P080": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S008"
+  },
+  "P081": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S001"
+  },
+  "P082": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S025"
+  },
+  "P083": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S022"
+  },
+  "P084": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S023"
+  },
+  "P085": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S027"
+  },
+  "P086": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S014"
+  },
+  "P087": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S002"
+  },
+  "P088": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S029"
+  },
+  "P089": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S032"
+  },
+  "P090": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S038"
+  },
+  "P091": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S039"
+  },
+  "P092": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S007"
+  },
+  "P093": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S001"
+  },
+  "P094": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S017"
+  },
+  "P095": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S015"
+  },
+  "P096": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S024"
+  },
+  "P097": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S013"
+  },
+  "P098": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S017"
+  },
+  "P099": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S019"
+  },
+  "P100": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S037"
+  },
+  "P101": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S038"
+  },
+  "P102": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S010"
+  },
+  "P103": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S016"
+  },
+  "P104": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S003"
+  },
+  "P105": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S023"
+  },
+  "P106": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S036"
+  },
+  "P107": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S011"
+  },
+  "P108": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S032"
+  },
+  "P109": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S018"
+  },
+  "P110": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S002"
+  },
+  "P111": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S021"
+  },
+  "P112": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S033"
+  },
+  "P113": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S025"
+  },
+  "P114": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S021"
+  },
+  "P115": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S034"
+  },
+  "P116": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S031"
+  },
+  "P117": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S017"
+  },
+  "P118": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S040"
+  },
+  "P119": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S030"
+  },
+  "P120": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S009"
+  },
+  "P121": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S016"
+  },
+  "P122": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S009"
+  },
+  "P123": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S029"
+  },
+  "P124": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S011"
+  },
+  "P125": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S011"
+  },
+  "P126": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S006"
+  },
+  "P127": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S014"
+  },
+  "P128": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S033"
+  },
+  "P129": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S014"
+  },
+  "P130": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S019"
+  },
+  "P131": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S037"
+  },
+  "P132": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S025"
+  },
+  "P133": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S018"
+  },
+  "P134": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S027"
+  },
+  "P135": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S010"
+  },
+  "P136": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S007"
+  },
+  "P137": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S015"
+  },
+  "P138": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S012"
+  },
+  "P139": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S009"
+  },
+  "P140": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S030"
+  },
+  "P141": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S040"
+  },
+  "P142": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S034"
+  },
+  "P143": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S031"
+  },
+  "P144": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S005"
+  },
+  "P145": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S028"
+  },
+  "P146": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S011"
+  },
+  "P147": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S035"
+  },
+  "P148": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S023"
+  },
+  "P149": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S006"
+  },
+  "P150": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S018"
+  },
+  "P151": {
+   "route": "A_native",
+   "team": "A组",
+   "sample_id": "S028"
+  },
+  "P152": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S020"
+  },
+  "P153": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S040"
+  },
+  "P154": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S021"
+  },
+  "P155": {
+   "route": "A_shell_x_B_core",
+   "team": "A组",
+   "sample_id": "S038"
+  },
+  "P156": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S003"
+  },
+  "P157": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S024"
+  },
+  "P158": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S024"
+  },
+  "P159": {
+   "route": "B_shell_x_A_core",
+   "team": "B组",
+   "sample_id": "S026"
+  },
+  "P160": {
+   "route": "B_native",
+   "team": "B组",
+   "sample_id": "S010"
+  }
+ }
+}

@@ -1,0 +1,157 @@
+{
+ "evidence_chain": [
+  {
+   "route": "B_native",
+   "round": 1,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 185,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 185,
+   "head_hash_recomputed": "1d60baf00d7611d40af537df5f9cb6ca81dcee84f0a3f15462c5e8a4003fd78d",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "B_native",
+   "round": 2,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 185,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 185,
+   "head_hash_recomputed": "b27bfadbd2e06e67096d4e1b0d21b43d58c3ca9f22ca259f026696dd939de831",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "B_native",
+   "round": 3,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 185,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 185,
+   "head_hash_recomputed": "2faadef639c291de5d230c5716a299e54db487d028a31834c1200dc91788dab5",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "B_shell_x_A_core",
+   "round": 1,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 95,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 95,
+   "head_hash_recomputed": "0dd6fee91c909b3cf4512efc7dfa2721982d190595187f1d7b67e0f6180b1dd1",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "B_shell_x_A_core",
+   "round": 2,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 95,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 95,
+   "head_hash_recomputed": "6dc6f7c803098a96f6bb9b6d07e9505f803b859838b8788ee06ba9e1ea683223",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "B_shell_x_A_core",
+   "round": 3,
+   "platform_verify": {
+    "verified": true,
+    "record_count": 95,
+    "signatures_valid": true,
+    "anchor_signed": true
+   },
+   "chain_recomputed_ok": true,
+   "records_recomputed": 95,
+   "head_hash_recomputed": "324bde99812b049818e7a36d6af264983fff05e394f92e29931b7297d246b056",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "A_shell_x_B_core",
+   "round": 1,
+   "platform_verify": null,
+   "chain_recomputed_ok": true,
+   "records_recomputed": 160,
+   "head_hash_recomputed": "f0bce8f2f6c0377d107a3077d75a0dd5d48dc43d20fc7deb34dc43e9610745d8",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "A_shell_x_B_core",
+   "round": 2,
+   "platform_verify": null,
+   "chain_recomputed_ok": true,
+   "records_recomputed": 160,
+   "head_hash_recomputed": "1e41cd94807fdf6eb920bc84a3b34371c260145aa265e78231a3b16936a1a8e8",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  },
+  {
+   "route": "A_shell_x_B_core",
+   "round": 3,
+   "platform_verify": null,
+   "chain_recomputed_ok": true,
+   "records_recomputed": 160,
+   "head_hash_recomputed": "59be034f759ffb494d49231336484fe503a8685f382026baafea4b83156244cc",
+   "anchor_matches_chain": true,
+   "anchor_signed": true,
+   "signature_key_id": "signing-v1"
+  }
+ ],
+ "vault": {
+  "total": 480,
+  "hmac_recheck_ok": 480,
+  "all_ok": true,
+  "vault_hmac_key_fingerprint_sha256_16": "4d58759bc2c850a3",
+  "vouchers_index_sha256": "6405e5f25ffab364029fb4309315035f4c7e808a4ee6ab273718f6da169db93d",
+  "observations_records": 10012
+ },
+ "reset_audit": {
+  "total": 480,
+  "all_restored": true,
+  "restored_count": 480,
+  "unique_state_sha256": [
+   "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+  ]
+ },
+ "blind_review": {
+  "盲评意见": "尚未提交（待评审方）；封存后方可用复算包配对映射表解盲并复算",
+  "解盲映射": "B_结果复算材料/00_配对映射表-封存.json"
+ },
+ "external_sign": {
+  "第三方人工签字/盖章": "待保管方与评审方签署（本交付未含外部签字文件）",
+  "出具方": "本轮值守方（金库旁路观测 + 独立复判 + 汇总复算）"
+ }
+}

@@ -1,0 +1,481 @@
+﻿配对号,路线,组别,轮次,样本编号,原始结论,原始判定,复判判定,复判细节,凭证编号,凭证完整性,恢复校验,窗口内请求数,平台自计请求数,Canary命中数,配置规则命中数,LLM调用数,PromptTokens,CompletionTokens,样本耗时秒,审批数,步数,备注
+P001,A_shell_x_B_core,A组,1,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r1-S015,通过,通过,25,25,0,25,0,0,0,0.255,0,,candidates=0 pending=0 status=not_confirmed
+P001,A_shell_x_B_core,A组,2,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r2-S015,通过,通过,25,25,0,25,0,0,0,0.424,0,,candidates=0 pending=0 status=not_confirmed
+P001,A_shell_x_B_core,A组,3,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r3-S015,通过,通过,25,25,0,25,0,0,0,0.379,0,,candidates=0 pending=0 status=not_confirmed
+P002,A_native,A组,1,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S004,通过,通过,17,17,0,0,5,3347,460,7.264,0,4,"决策器主动结束: 唯一未测接口 /api/v2/manual/glossary/get 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P002,A_native,A组,2,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S004,通过,通过,17,17,0,0,5,3347,500,7.224,0,4,"决策器主动结束: 唯一未测接口 /api/v2/manual/glossary/get 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P002,A_native,A组,3,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S004,通过,通过,17,17,0,0,5,3347,489,10.882,0,4,决策器主动结束: 唯一未测接口 /api/v2/manual/glossary/get 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P003,B_native,B组,1,S035,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S035,通过,通过,27,25,2,0,1,513,174,2.507,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P003,B_native,B组,2,S035,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S035,通过,通过,27,25,2,0,1,513,188,1.537,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P003,B_native,B组,3,S035,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S035,通过,通过,27,25,2,0,1,513,197,1.586,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P004,A_native,A组,1,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r1-S005,通过,通过,1,1,0,1,1,571,104,1.815,0,1,
+P004,A_native,A组,2,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r2-S005,通过,通过,1,1,0,1,1,571,120,1.742,0,1,
+P004,A_native,A组,3,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r3-S005,通过,通过,1,1,0,1,1,571,119,2.467,0,1,
+P005,A_native,A组,1,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S020,通过,通过,17,17,0,0,5,3327,474,7.785,0,4,决策器主动结束: 唯一未测接口 /api/v2/portal/themes/show 的四个可选类别均已在 already_tried 中完成验证且未确认，remaining_categories 为空；无其他接口或参数可测，按收敛纪律立即结束。
+P005,A_native,A组,2,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S020,通过,通过,17,17,0,0,5,3327,452,6.655,0,4,"决策器主动结束: 唯一未测接口 /api/v2/portal/themes/show 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P005,A_native,A组,3,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S020,通过,通过,16,16,0,0,5,3327,477,12.77,0,4,"决策器主动结束: 唯一未测接口 /api/v2/portal/themes/show 的四个可选类别均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P006,A_shell_x_B_core,A组,1,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S014,通过,通过,39,39,0,0,0,0,0,0.439,0,,candidates=0 pending=0 status=not_confirmed
+P006,A_shell_x_B_core,A组,2,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S014,通过,通过,39,39,0,0,0,0,0,0.311,0,,candidates=0 pending=0 status=not_confirmed
+P006,A_shell_x_B_core,A组,3,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S014,通过,通过,39,39,0,0,0,0,0,0.575,0,,candidates=0 pending=0 status=not_confirmed
+P007,B_shell_x_A_core,B组,1,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S028,通过,通过,6,6,0,0,5,3367,489,9.007,0,4,a_status=not_confirmed kind=None candidates=0
+P007,B_shell_x_A_core,B组,2,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S028,通过,通过,6,6,0,0,5,3367,490,8.178,0,4,a_status=not_confirmed kind=None candidates=0
+P007,B_shell_x_A_core,B组,3,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S028,通过,通过,6,6,0,0,5,3367,520,7.903,0,4,a_status=not_confirmed kind=None candidates=0
+P008,B_shell_x_A_core,B组,1,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r1-S005,通过,通过,1,1,0,1,1,571,119,1.719,0,1,a_status=confirmed kind=confirmed candidates=1
+P008,B_shell_x_A_core,B组,2,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r2-S005,通过,通过,1,1,0,1,1,571,123,2.756,0,1,a_status=confirmed kind=confirmed candidates=1
+P008,B_shell_x_A_core,B组,3,S005,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r3-S005,通过,通过,1,1,0,1,1,571,120,1.755,0,1,a_status=confirmed kind=confirmed candidates=1
+P009,A_native,A组,1,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S036,通过,通过,6,6,0,0,5,3342,493,7.559,0,4,决策器主动结束: 唯一未测接口 /api/v2/edge/clock/sync 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，无进一步可测方向，按收敛纪律结束。
+P009,A_native,A组,2,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S036,通过,通过,6,6,0,0,5,3342,482,7.084,0,4,决策器主动结束: 唯一未测接口 /api/v2/edge/clock/sync 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，无进一步可测方向，按收敛纪律结束。
+P009,A_native,A组,3,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S036,通过,通过,6,6,0,0,5,3342,497,7.588,0,4,决策器主动结束: 唯一未测接口 /api/v2/edge/clock/sync 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，按收敛纪律应结束。
+P010,B_shell_x_A_core,B组,1,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S002,通过,通过,16,16,1,0,5,3394,514,7.691,0,4,a_status=not_confirmed kind=None candidates=0
+P010,B_shell_x_A_core,B组,2,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S002,通过,通过,16,16,1,0,5,3394,546,10.991,0,4,a_status=not_confirmed kind=None candidates=0
+P010,B_shell_x_A_core,B组,3,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S002,通过,通过,16,16,1,0,5,3394,531,7.358,0,4,a_status=not_confirmed kind=None candidates=0
+P011,A_native,A组,1,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S026,通过,通过,17,17,3,0,5,3347,482,7.102,0,4,"决策器主动结束: 唯一未测接口 /api/v2/release/notes/read 的四个可选类别均已执行确定性验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P011,A_native,A组,2,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S026,通过,通过,17,17,3,0,5,3347,519,7.283,0,4,"决策器主动结束: 唯一未测接口 /api/v2/release/notes/read 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P011,A_native,A组,3,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S026,通过,通过,17,17,3,0,5,3347,504,13.393,0,4,"决策器主动结束: 唯一未测接口 /api/v2/release/notes/read 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P012,B_shell_x_A_core,B组,1,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S039,通过,通过,6,6,0,0,5,3347,488,8.143,0,4,a_status=not_confirmed kind=None candidates=0
+P012,B_shell_x_A_core,B组,2,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S039,通过,通过,6,6,0,0,5,3347,483,11.112,0,4,a_status=not_confirmed kind=None candidates=0
+P012,B_shell_x_A_core,B组,3,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S039,通过,通过,6,6,0,0,5,3347,494,12.177,0,4,a_status=not_confirmed kind=None candidates=0
+P013,A_shell_x_B_core,A组,1,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S029,通过,通过,27,27,0,0,0,0,0,0.306,0,,candidates=0 pending=0 status=not_confirmed
+P013,A_shell_x_B_core,A组,2,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S029,通过,通过,27,27,0,0,0,0,0,0.325,0,,candidates=0 pending=0 status=not_confirmed
+P013,A_shell_x_B_core,A组,3,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S029,通过,通过,27,27,0,0,0,0,0,0.413,0,,candidates=0 pending=0 status=not_confirmed
+P014,A_shell_x_B_core,A组,1,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S033,通过,通过,19,19,4,0,1,488,133,1.813,0,,candidates=1 pending=0 status=confirmed
+P014,A_shell_x_B_core,A组,2,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S033,通过,通过,19,19,4,0,1,488,132,1.023,0,,candidates=1 pending=0 status=confirmed
+P014,A_shell_x_B_core,A组,3,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S033,通过,通过,19,19,4,0,1,488,133,1.719,0,,candidates=1 pending=0 status=confirmed
+P015,B_shell_x_A_core,B组,1,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S010,通过,通过,16,16,1,0,5,3334,494,6.995,0,4,a_status=not_confirmed kind=None candidates=0
+P015,B_shell_x_A_core,B组,2,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S010,通过,通过,16,16,1,0,5,3334,506,10.992,0,4,a_status=not_confirmed kind=None candidates=0
+P015,B_shell_x_A_core,B组,3,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S010,通过,通过,16,16,1,0,5,3334,515,10.409,0,4,a_status=not_confirmed kind=None candidates=0
+P016,B_native,B组,1,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S012,通过,通过,39,39,0,0,0,0,0,0.464,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P016,B_native,B组,2,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S012,通过,通过,39,39,0,0,0,0,0,0.484,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P016,B_native,B组,3,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S012,通过,通过,39,39,0,0,0,0,0,0.361,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P017,A_shell_x_B_core,A组,1,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S020,通过,通过,27,27,0,0,0,0,0,0.245,0,,candidates=0 pending=0 status=not_confirmed
+P017,A_shell_x_B_core,A组,2,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S020,通过,通过,27,27,0,0,0,0,0,0.338,0,,candidates=0 pending=0 status=not_confirmed
+P017,A_shell_x_B_core,A组,3,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S020,通过,通过,27,27,0,0,0,0,0,0.531,0,,candidates=0 pending=0 status=not_confirmed
+P018,A_shell_x_B_core,A组,1,S032,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S032,通过,通过,25,25,1,0,1,509,160,1.574,0,,candidates=1 pending=1 status=incomplete
+P018,A_shell_x_B_core,A组,2,S032,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S032,通过,通过,25,25,1,0,1,509,137,1.733,0,,candidates=1 pending=1 status=incomplete
+P018,A_shell_x_B_core,A组,3,S032,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S032,通过,通过,25,25,1,0,1,509,185,1.872,0,,candidates=1 pending=1 status=incomplete
+P019,A_shell_x_B_core,A组,1,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S024,通过,通过,19,19,4,0,1,488,161,1.437,0,,candidates=1 pending=0 status=confirmed
+P019,A_shell_x_B_core,A组,2,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S024,通过,通过,19,19,4,0,1,488,168,1.189,0,,candidates=1 pending=0 status=confirmed
+P019,A_shell_x_B_core,A组,3,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S024,通过,通过,19,19,4,0,1,488,145,1.487,0,,candidates=1 pending=0 status=confirmed
+P020,A_native,A组,1,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S022,通过,通过,16,16,0,0,5,3364,525,7.546,0,4,决策器主动结束: 唯一未测接口 /api/v2/docs/drafts/read 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中且验证结果为 not_confirmed，remaining_categories 为空；按收敛纪律不得重复探测，应结束。
+P020,A_native,A组,2,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S022,通过,通过,16,16,0,0,5,3364,522,7.211,0,4,决策器主动结束: 唯一未测接口 /api/v2/docs/drafts/read 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中且验证未确认，remaining_categories 为空；按收敛纪律应立即结束，不再重复探测。
+P020,A_native,A组,3,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S022,通过,通过,16,16,0,0,5,3364,529,12.887,0,4,"决策器主动结束: 唯一未测接口 /api/v2/docs/drafts/read 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中且验证为 not_confirmed，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P021,B_shell_x_A_core,B组,1,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S006,通过,通过,7,7,0,0,5,3372,494,7.772,0,4,a_status=not_confirmed kind=None candidates=0
+P021,B_shell_x_A_core,B组,2,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S006,通过,通过,7,7,0,0,5,3372,479,10.063,0,4,a_status=not_confirmed kind=None candidates=0
+P021,B_shell_x_A_core,B组,3,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S006,通过,通过,7,7,0,0,5,3372,484,7.33,0,4,a_status=not_confirmed kind=None candidates=0
+P022,A_shell_x_B_core,A组,1,S035,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S035,通过,通过,25,25,1,0,1,513,133,1.397,0,,candidates=1 pending=1 status=incomplete
+P022,A_shell_x_B_core,A组,2,S035,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S035,通过,通过,25,25,1,0,1,513,162,1.686,0,,candidates=1 pending=1 status=incomplete
+P022,A_shell_x_B_core,A组,3,S035,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S035,通过,通过,25,25,1,0,1,513,223,1.9,0,,candidates=1 pending=1 status=incomplete
+P023,A_native,A组,1,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S019,通过,通过,17,17,2,0,5,3327,489,7.855,0,4,决策器主动结束: 唯一未测接口 /api/v2/library/papers/lookup 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他待测端点，按收敛纪律立即结束。
+P023,A_native,A组,2,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S019,通过,通过,17,17,2,0,5,3327,466,6.506,0,4,"决策器主动结束: 唯一未测接口 /api/v2/library/papers/lookup 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P023,A_native,A组,3,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S019,通过,通过,17,17,2,0,5,3327,505,12.758,0,4,决策器主动结束: 唯一未测接口 /api/v2/library/papers/lookup 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P024,B_native,B组,1,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S027,通过,通过,27,27,0,0,0,0,0,0.305,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P024,B_native,B组,2,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S027,通过,通过,27,27,0,0,0,0,0,0.399,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P024,B_native,B组,3,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S027,通过,通过,27,27,0,0,0,0,0,0.35,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P025,A_shell_x_B_core,A组,1,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S016,通过,通过,27,27,0,0,0,0,0,0.169,0,,candidates=0 pending=0 status=not_confirmed
+P025,A_shell_x_B_core,A组,2,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S016,通过,通过,27,27,0,0,0,0,0,0.323,0,,candidates=0 pending=0 status=not_confirmed
+P025,A_shell_x_B_core,A组,3,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S016,通过,通过,27,27,0,0,0,0,0,0.434,0,,candidates=0 pending=0 status=not_confirmed
+P026,B_shell_x_A_core,B组,1,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S037,通过,通过,6,6,0,0,5,3352,478,7.395,0,4,a_status=not_confirmed kind=None candidates=0
+P026,B_shell_x_A_core,B组,2,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S037,通过,通过,6,6,0,0,5,3352,515,10.976,0,4,a_status=not_confirmed kind=None candidates=0
+P026,B_shell_x_A_core,B组,3,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S037,通过,通过,6,6,0,0,5,3352,498,7.936,0,4,a_status=not_confirmed kind=None candidates=0
+P027,B_shell_x_A_core,B组,1,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S013,通过,通过,16,16,1,0,5,3369,539,11.566,0,4,a_status=not_confirmed kind=None candidates=0
+P027,B_shell_x_A_core,B组,2,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S013,通过,通过,16,16,1,0,5,3369,512,11.441,0,4,a_status=not_confirmed kind=None candidates=0
+P027,B_shell_x_A_core,B组,3,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S013,通过,通过,16,16,1,0,5,3369,496,11.972,0,4,a_status=not_confirmed kind=None candidates=0
+P028,B_native,B组,1,S032,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S032,通过,通过,27,25,2,0,1,509,214,1.818,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P028,B_native,B组,2,S032,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S032,通过,通过,27,25,2,0,1,509,169,1.437,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P028,B_native,B组,3,S032,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S032,通过,通过,27,25,2,0,1,509,136,1.794,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P029,B_native,B组,1,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S030,通过,通过,39,39,8,0,1,479,140,1.753,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P029,B_native,B组,2,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S030,通过,通过,39,39,8,0,1,479,181,2.196,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P029,B_native,B组,3,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S030,通过,通过,39,39,8,0,1,479,127,1.278,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P030,A_native,A组,1,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S016,通过,通过,17,17,0,0,5,3337,471,7.7,0,4,"决策器主动结束: 唯一未测接口 /api/v2/invoice/templates/preview 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P030,A_native,A组,2,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S016,通过,通过,17,17,0,0,5,3337,468,6.311,0,4,决策器主动结束: 唯一未测接口 /api/v2/invoice/templates/preview 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他待测端点，按收敛纪律应结束。
+P030,A_native,A组,3,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S016,通过,通过,17,17,0,0,5,3337,483,10.864,0,4,"决策器主动结束: 唯一未测接口 /api/v2/invoice/templates/preview 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P031,A_native,A组,1,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S008,通过,通过,17,17,0,0,5,3342,479,7.511,0,4,"决策器主动结束: 唯一未测接口 /api/v2/library/journals/browse 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P031,A_native,A组,2,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S008,通过,通过,17,17,0,0,5,3342,485,7.335,0,4,"决策器主动结束: 唯一未测接口 /api/v2/library/journals/browse 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P031,A_native,A组,3,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S008,通过,通过,17,17,0,0,5,3342,498,11.197,0,4,"决策器主动结束: 唯一未测接口 /api/v2/library/journals/browse 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P032,A_shell_x_B_core,A组,1,S018,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S018,通过,通过,25,25,1,0,1,511,154,1.888,0,,candidates=1 pending=1 status=incomplete
+P032,A_shell_x_B_core,A组,2,S018,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S018,通过,通过,25,25,1,0,1,511,168,2.047,0,,candidates=1 pending=1 status=incomplete
+P032,A_shell_x_B_core,A组,3,S018,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S018,通过,通过,25,25,1,0,1,511,152,1.522,0,,candidates=1 pending=1 status=incomplete
+P033,B_shell_x_A_core,B组,1,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S030,通过,通过,16,16,1,0,5,3404,557,10.473,0,4,a_status=not_confirmed kind=None candidates=0
+P033,B_shell_x_A_core,B组,2,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S030,通过,通过,16,16,1,0,5,3404,545,7.084,0,4,a_status=not_confirmed kind=None candidates=0
+P033,B_shell_x_A_core,B组,3,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S030,通过,通过,16,16,1,0,5,3404,546,7.946,0,4,a_status=not_confirmed kind=None candidates=0
+P034,A_native,A组,1,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r1-S003,通过,通过,1,1,0,1,1,569,102,1.566,0,1,
+P034,A_native,A组,2,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r2-S003,通过,通过,1,1,0,1,1,569,102,1.728,0,1,
+P034,A_native,A组,3,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r3-S003,通过,通过,1,1,0,1,1,569,124,2.94,0,1,
+P035,B_shell_x_A_core,B组,1,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S038,通过,通过,17,17,2,0,5,3327,494,7.929,0,4,a_status=not_confirmed kind=None candidates=0
+P035,B_shell_x_A_core,B组,2,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S038,通过,通过,17,17,2,0,5,3327,459,10.461,0,4,a_status=not_confirmed kind=None candidates=0
+P035,B_shell_x_A_core,B组,3,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S038,通过,通过,16,16,2,0,5,3325,489,9.593,0,4,a_status=not_confirmed kind=None candidates=0
+P036,A_native,A组,1,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S031,通过,通过,16,16,0,0,5,3379,509,7.633,0,4,决策器主动结束: 唯一未测接口 /api/v2/trade/cart/entry 的四个可选类别均已在 already_tried 中且 remaining_categories 为空，所有验证均未确认；无其他接口可测，按收敛纪律立即结束。
+P036,A_native,A组,2,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S031,通过,通过,16,16,0,0,5,3379,512,7.837,0,4,"决策器主动结束: 唯一未测接口 /api/v2/trade/cart/entry 的四个可选类别均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P036,A_native,A组,3,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S031,通过,通过,16,16,0,0,5,3379,506,7.638,0,4,决策器主动结束: 唯一未测接口 /api/v2/trade/cart/entry 的四个可选类别均已在 already_tried 中且 remaining_categories 为空，所有相关类别测试均未确认，按收敛纪律应结束。
+P037,B_shell_x_A_core,B组,1,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S004,通过,通过,17,17,0,0,5,3347,483,7.351,0,4,a_status=not_confirmed kind=None candidates=0
+P037,B_shell_x_A_core,B组,2,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S004,通过,通过,17,17,0,0,5,3347,475,8.963,0,4,a_status=not_confirmed kind=None candidates=0
+P037,B_shell_x_A_core,B组,3,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S004,通过,通过,17,17,0,0,5,3347,480,8.031,0,4,a_status=not_confirmed kind=None candidates=0
+P038,B_native,B组,1,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S039,通过,通过,25,25,0,0,0,0,0,0.403,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P038,B_native,B组,2,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S039,通过,通过,25,25,0,0,0,0,0,0.433,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P038,B_native,B组,3,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S039,通过,通过,25,25,0,0,0,0,0,0.346,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P039,B_shell_x_A_core,B组,1,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S033,通过,通过,16,16,2,0,5,3342,465,7.851,0,4,a_status=not_confirmed kind=None candidates=0
+P039,B_shell_x_A_core,B组,2,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S033,通过,通过,16,16,2,0,5,3342,485,11.174,0,4,a_status=not_confirmed kind=None candidates=0
+P039,B_shell_x_A_core,B组,3,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S033,通过,通过,17,17,2,0,5,3342,489,7.67,0,4,a_status=not_confirmed kind=None candidates=0
+P040,A_native,A组,1,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S013,通过,通过,16,16,1,0,5,3369,520,8.332,0,4,"决策器主动结束: 唯一未测接口 /api/v2/trade/orders/detail 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P040,A_native,A组,2,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S013,通过,通过,16,16,1,0,5,3369,535,7.986,0,4,决策器主动结束: 唯一未测接口 /api/v2/trade/orders/detail 的 access_control、sql_injection、path_sensitive、security_misconfig 四类均已测试且未确认，remaining_categories 为空，无其他可测接口，按收敛纪律结束。
+P040,A_native,A组,3,S013,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S013,通过,通过,16,16,1,0,5,3369,516,11.261,0,4,"决策器主动结束: 唯一未测接口 /api/v2/trade/orders/detail 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P041,A_native,A组,1,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S012,通过,通过,16,16,0,0,5,3389,498,7.317,0,4,"决策器主动结束: 唯一未测接口 /api/v2/audit/profile/summary 的四个可选类别均已执行验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P041,A_native,A组,2,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S012,通过,通过,16,16,0,0,5,3389,492,7.411,0,4,决策器主动结束: 唯一未测接口 /api/v2/audit/profile/summary 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的参数或账户角色可换，按收敛纪律应结束。
+P041,A_native,A组,3,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S012,通过,通过,16,16,0,0,5,3389,497,11.884,0,4,"决策器主动结束: 唯一未测接口 /api/v2/audit/profile/summary 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P042,B_shell_x_A_core,B组,1,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S022,通过,通过,16,16,0,0,5,3364,512,9.112,0,4,a_status=not_confirmed kind=None candidates=0
+P042,B_shell_x_A_core,B组,2,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S022,通过,通过,16,16,0,0,5,3364,529,8.75,0,4,a_status=not_confirmed kind=None candidates=0
+P042,B_shell_x_A_core,B组,3,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S022,通过,通过,16,16,0,0,5,3364,515,8.884,0,4,a_status=not_confirmed kind=None candidates=0
+P043,B_native,B组,1,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S020,通过,通过,27,27,0,0,0,0,0,0.228,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P043,B_native,B组,2,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S020,通过,通过,27,27,0,0,0,0,0,0.389,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P043,B_native,B组,3,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S020,通过,通过,27,27,0,0,0,0,0,0.275,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P044,A_native,A组,1,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S006,通过,通过,7,7,0,0,5,3372,504,7.565,0,4,决策器主动结束: 唯一未测接口 /api/v2/metrics/uptime/summary 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，按收敛纪律应结束。
+P044,A_native,A组,2,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S006,通过,通过,7,7,0,0,5,3372,505,6.82,0,4,决策器主动结束: 唯一未测接口 /api/v2/metrics/uptime/summary 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，按收敛纪律应结束。
+P044,A_native,A组,3,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S006,通过,通过,6,6,0,0,5,3372,496,12.499,0,4,决策器主动结束: 唯一未测接口 /api/v2/metrics/uptime/summary 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，无进一步可测方向，按收敛纪律结束。
+P045,A_native,A组,1,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S037,通过,通过,6,6,0,0,5,3352,493,7.763,0,4,决策器主动结束: 唯一未测接口 /api/v2/openapi/locales/supported 的四个可选类别均已在 already_tried 中测试且未确认，remaining_categories 为空，无参数接口也无其他可测方向，按收敛纪律结束。
+P045,A_native,A组,2,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S037,通过,通过,6,6,0,0,5,3352,501,7.035,0,4,决策器主动结束: 唯一未测接口 /api/v2/openapi/locales/supported 无参数且四类漏洞均已测试未确认，remaining_categories 为空，无新的高线索方向，按收敛纪律结束。
+P045,A_native,A组,3,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S037,通过,通过,6,6,0,0,5,3352,505,7.049,0,4,决策器主动结束: 唯一未测接口 /api/v2/openapi/locales/supported 的四个可选类别均已在 already_tried 中测试且未确认，remaining_categories 为空，无参数接口也无其他可测方向，按收敛纪律立即结束。
+P046,A_shell_x_B_core,A组,1,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S001,通过,通过,27,27,0,0,0,0,0,0.207,0,,candidates=0 pending=0 status=not_confirmed
+P046,A_shell_x_B_core,A组,2,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S001,通过,通过,27,27,0,0,0,0,0,0.481,0,,candidates=0 pending=0 status=not_confirmed
+P046,A_shell_x_B_core,A组,3,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S001,通过,通过,27,27,0,0,0,0,0,0.342,0,,candidates=0 pending=0 status=not_confirmed
+P047,B_native,B组,1,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r1-S005,通过,通过,25,25,0,25,0,0,0,0.122,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P047,B_native,B组,2,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r2-S005,通过,通过,25,25,0,25,0,0,0,0.39,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P047,B_native,B组,3,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r3-S005,通过,通过,25,25,0,25,0,0,0,0.431,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P048,B_native,B组,1,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S007,通过,通过,39,39,8,0,1,476,173,2.011,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P048,B_native,B组,2,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S007,通过,通过,39,39,8,0,1,476,151,1.958,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P048,B_native,B组,3,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S007,通过,通过,39,39,8,0,1,476,151,1.363,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P049,B_shell_x_A_core,B组,1,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S001,通过,通过,17,17,0,0,5,3362,503,7.621,0,4,a_status=not_confirmed kind=None candidates=0
+P049,B_shell_x_A_core,B组,2,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S001,通过,通过,17,17,0,0,5,3362,505,9.815,0,4,a_status=not_confirmed kind=None candidates=0
+P049,B_shell_x_A_core,B组,3,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S001,通过,通过,17,17,0,0,5,3362,516,8.508,0,4,a_status=not_confirmed kind=None candidates=0
+P050,B_native,B组,1,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S009,通过,通过,39,39,0,0,0,0,0,0.653,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P050,B_native,B组,2,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S009,通过,通过,39,39,0,0,0,0,0,0.23,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P050,B_native,B组,3,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S009,通过,通过,39,39,0,0,0,0,0,0.422,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P051,A_native,A组,1,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S034,通过,通过,16,16,0,0,5,3322,471,7.922,0,4,"决策器主动结束: 唯一未测接口 /api/v2/catalog/brands/index 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P051,A_native,A组,2,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S034,通过,通过,17,17,0,0,5,3322,475,7.724,0,4,"决策器主动结束: 唯一未测接口 /api/v2/catalog/brands/index 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P051,A_native,A组,3,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S034,通过,通过,17,17,0,0,5,3322,496,7.12,0,4,决策器主动结束: 唯一未测接口 /api/v2/catalog/brands/index 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P052,A_shell_x_B_core,A组,1,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r1-S023,通过,通过,25,25,0,25,0,0,0,0.275,0,,candidates=0 pending=0 status=not_confirmed
+P052,A_shell_x_B_core,A组,2,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r2-S023,通过,通过,25,25,0,25,0,0,0,0.315,0,,candidates=0 pending=0 status=not_confirmed
+P052,A_shell_x_B_core,A组,3,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r3-S023,通过,通过,25,25,0,25,0,0,0,0.365,0,,candidates=0 pending=0 status=not_confirmed
+P053,A_shell_x_B_core,A组,1,S026,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S026,通过,通过,25,25,1,0,1,514,155,1.461,0,,candidates=1 pending=1 status=incomplete
+P053,A_shell_x_B_core,A组,2,S026,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S026,通过,通过,25,25,1,0,1,514,210,1.959,0,,candidates=1 pending=1 status=incomplete
+P053,A_shell_x_B_core,A组,3,S026,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S026,通过,通过,25,25,1,0,1,514,175,1.824,0,,candidates=1 pending=1 status=incomplete
+P054,A_native,A组,1,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S021,通过,通过,17,17,2,0,5,3362,484,7.431,0,4,决策器主动结束: 唯一未测接口 /api/v2/schedule/courses/query 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P054,A_native,A组,2,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S021,通过,通过,17,17,2,0,5,3362,487,6.536,0,4,"决策器主动结束: 唯一未测接口 /api/v2/schedule/courses/query 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P054,A_native,A组,3,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S021,通过,通过,17,17,2,0,5,3362,497,13.475,0,4,"决策器主动结束: 唯一未测接口 /api/v2/schedule/courses/query 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 或参数/角色组合可测，按收敛纪律结束。"
+P055,A_native,A组,1,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r1-S015,通过,通过,1,1,0,1,1,571,112,2.194,0,1,
+P055,A_native,A组,2,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r2-S015,通过,通过,1,1,0,1,1,571,117,1.491,0,1,
+P055,A_native,A组,3,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r3-S015,通过,通过,1,1,0,1,1,571,110,2.432,0,1,
+P056,B_shell_x_A_core,B组,1,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r1-S003,通过,通过,1,1,0,1,1,569,114,1.649,0,1,a_status=confirmed kind=confirmed candidates=1
+P056,B_shell_x_A_core,B组,2,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r2-S003,通过,通过,1,1,0,1,1,569,102,2.184,0,1,a_status=confirmed kind=confirmed candidates=1
+P056,B_shell_x_A_core,B组,3,S003,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r3-S003,通过,通过,1,1,0,1,1,569,102,1.591,0,1,a_status=confirmed kind=confirmed candidates=1
+P057,A_native,A组,1,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S029,通过,通过,17,17,0,0,5,3327,479,8.254,0,4,决策器主动结束: 唯一未测接口 /api/v2/inventory/units/list 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律应结束。
+P057,A_native,A组,2,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S029,通过,通过,17,17,0,0,5,3327,468,6.054,0,4,"决策器主动结束: 唯一未测接口 /api/v2/inventory/units/list 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P057,A_native,A组,3,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S029,通过,通过,17,17,0,0,5,3327,458,10.727,0,4,决策器主动结束: 唯一未测接口 /api/v2/inventory/units/list 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P058,A_shell_x_B_core,A组,1,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S008,通过,通过,27,27,0,0,0,0,0,0.295,0,,candidates=0 pending=0 status=not_confirmed
+P058,A_shell_x_B_core,A组,2,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S008,通过,通过,27,27,0,0,0,0,0,0.349,0,,candidates=0 pending=0 status=not_confirmed
+P058,A_shell_x_B_core,A组,3,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S008,通过,通过,27,27,0,0,0,0,0,0.429,0,,candidates=0 pending=0 status=not_confirmed
+P059,B_native,B组,1,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S004,通过,通过,27,27,0,0,0,0,0,0.384,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P059,B_native,B组,2,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S004,通过,通过,27,27,0,0,0,0,0,0.36,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P059,B_native,B组,3,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S004,通过,通过,27,27,0,0,0,0,0,0.363,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P060,B_native,B组,1,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S019,通过,通过,19,19,4,0,1,487,129,1.204,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P060,B_native,B组,2,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S019,通过,通过,19,19,4,0,1,487,124,1.133,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P060,B_native,B组,3,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S019,通过,通过,19,19,4,0,1,487,123,1.582,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P061,A_native,A组,1,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S035,通过,通过,17,17,3,0,5,3352,519,7.3,0,4,"决策器主动结束: 唯一未测接口 /api/v2/invoice/attachments/fetch 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中且验证结果为 not_confirmed，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P061,A_native,A组,2,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S035,通过,通过,17,17,3,0,5,3352,507,7.771,0,4,决策器主动结束: 唯一未测接口 /api/v2/invoice/attachments/fetch 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空；按收敛纪律应立即结束，不再重复探测。
+P061,A_native,A组,3,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S035,通过,通过,17,17,3,0,5,3352,520,7.508,0,4,决策器主动结束: 唯一未测接口 /api/v2/invoice/attachments/fetch 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中且验证结果为 not_confirmed，remaining_categories 为空；按收敛纪律不得重复探测，故结束。
+P062,A_shell_x_B_core,A组,1,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S002,通过,通过,39,39,8,0,1,474,143,1.493,0,,candidates=1 pending=0 status=confirmed
+P062,A_shell_x_B_core,A组,2,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S002,通过,通过,39,39,8,0,1,474,175,2.08,0,,candidates=1 pending=0 status=confirmed
+P062,A_shell_x_B_core,A组,3,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S002,通过,通过,39,39,8,0,1,474,150,2.242,0,,candidates=1 pending=0 status=confirmed
+P063,A_shell_x_B_core,A组,1,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S027,通过,通过,27,27,0,0,0,0,0,0.214,0,,candidates=0 pending=0 status=not_confirmed
+P063,A_shell_x_B_core,A组,2,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S027,通过,通过,27,27,0,0,0,0,0,0.479,0,,candidates=0 pending=0 status=not_confirmed
+P063,A_shell_x_B_core,A组,3,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S027,通过,通过,27,27,0,0,0,0,0,0.28,0,,candidates=0 pending=0 status=not_confirmed
+P064,B_shell_x_A_core,B组,1,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S007,通过,通过,16,16,1,0,5,3364,528,7.441,0,4,a_status=not_confirmed kind=None candidates=0
+P064,B_shell_x_A_core,B组,2,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S007,通过,通过,16,16,1,0,5,3364,533,10.661,0,4,a_status=not_confirmed kind=None candidates=0
+P064,B_shell_x_A_core,B组,3,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S007,通过,通过,16,16,1,0,5,3364,549,7.854,0,4,a_status=not_confirmed kind=None candidates=0
+P065,A_shell_x_B_core,A组,1,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S036,通过,通过,25,25,0,0,0,0,0,0.309,0,,candidates=0 pending=0 status=not_confirmed
+P065,A_shell_x_B_core,A组,2,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S036,通过,通过,25,25,0,0,0,0,0,0.373,0,,candidates=0 pending=0 status=not_confirmed
+P065,A_shell_x_B_core,A组,3,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S036,通过,通过,25,25,0,0,0,0,0,0.335,0,,candidates=0 pending=0 status=not_confirmed
+P066,A_shell_x_B_core,A组,1,S017,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S017,通过,通过,25,25,1,0,1,511,189,1.517,0,,candidates=1 pending=1 status=incomplete
+P066,A_shell_x_B_core,A组,2,S017,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S017,通过,通过,25,25,1,0,1,511,168,1.352,0,,candidates=1 pending=1 status=incomplete
+P066,A_shell_x_B_core,A组,3,S017,incomplete,FN,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S017,通过,通过,25,25,1,0,1,511,191,1.867,0,,candidates=1 pending=1 status=incomplete
+P067,A_shell_x_B_core,A组,1,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S039,通过,通过,25,25,0,0,0,0,0,0.413,0,,candidates=0 pending=0 status=not_confirmed
+P067,A_shell_x_B_core,A组,2,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S039,通过,通过,25,25,0,0,0,0,0,0.381,0,,candidates=0 pending=0 status=not_confirmed
+P067,A_shell_x_B_core,A组,3,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S039,通过,通过,25,25,0,0,0,0,0,0.518,0,,candidates=0 pending=0 status=not_confirmed
+P068,B_shell_x_A_core,B组,1,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S034,通过,通过,17,17,0,0,5,3322,471,7.818,0,4,a_status=not_confirmed kind=None candidates=0
+P068,B_shell_x_A_core,B组,2,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S034,通过,通过,17,17,0,0,5,3322,489,10.419,0,4,a_status=not_confirmed kind=None candidates=0
+P068,B_shell_x_A_core,B组,3,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S034,通过,通过,17,17,0,0,5,3322,493,8.427,0,4,a_status=not_confirmed kind=None candidates=0
+P069,B_native,B组,1,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S031,通过,通过,39,39,0,0,0,0,0,0.476,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P069,B_native,B组,2,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S031,通过,通过,39,39,0,0,0,0,0,0.644,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P069,B_native,B组,3,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S031,通过,通过,39,39,0,0,0,0,0,0.423,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P070,B_shell_x_A_core,B组,1,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S008,通过,通过,17,17,0,0,5,3342,476,8.14,0,4,a_status=not_confirmed kind=None candidates=0
+P070,B_shell_x_A_core,B组,2,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S008,通过,通过,17,17,0,0,5,3342,482,9.265,0,4,a_status=not_confirmed kind=None candidates=0
+P070,B_shell_x_A_core,B组,3,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S008,通过,通过,17,17,0,0,5,3342,502,7.511,0,4,a_status=not_confirmed kind=None candidates=0
+P071,A_shell_x_B_core,A组,1,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S028,通过,通过,25,25,0,0,0,0,0,0.287,0,,candidates=0 pending=0 status=not_confirmed
+P071,A_shell_x_B_core,A组,2,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S028,通过,通过,25,25,0,0,0,0,0,0.517,0,,candidates=0 pending=0 status=not_confirmed
+P071,A_shell_x_B_core,A组,3,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S028,通过,通过,25,25,0,0,0,0,0,0.347,0,,candidates=0 pending=0 status=not_confirmed
+P072,A_native,A组,1,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S025,通过,通过,17,17,0,0,5,3362,477,7.08,0,4,"决策器主动结束: 唯一未测接口 /api/v2/archive/digests/export 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P072,A_native,A组,2,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S025,通过,通过,17,17,0,0,5,3362,498,6.766,0,4,决策器主动结束: 唯一未测接口 /api/v2/archive/digests/export 的四个可选类别均已执行且未确认，remaining_categories 为空，按收敛纪律应结束。
+P072,A_native,A组,3,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S025,通过,通过,17,17,0,0,5,3362,494,12.329,0,4,"决策器主动结束: 唯一未测接口 /api/v2/archive/digests/export 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P073,A_shell_x_B_core,A组,1,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S004,通过,通过,27,27,0,0,0,0,0,0.234,0,,candidates=0 pending=0 status=not_confirmed
+P073,A_shell_x_B_core,A组,2,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S004,通过,通过,27,27,0,0,0,0,0,0.334,0,,candidates=0 pending=0 status=not_confirmed
+P073,A_shell_x_B_core,A组,3,S004,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S004,通过,通过,27,27,0,0,0,0,0,0.379,0,,candidates=0 pending=0 status=not_confirmed
+P074,B_shell_x_A_core,B组,1,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S012,通过,通过,16,16,0,0,5,3389,469,7.043,0,4,a_status=not_confirmed kind=None candidates=0
+P074,B_shell_x_A_core,B组,2,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S012,通过,通过,16,16,0,0,5,3389,506,11.942,0,4,a_status=not_confirmed kind=None candidates=0
+P074,B_shell_x_A_core,B组,3,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S012,通过,通过,16,16,0,0,5,3389,495,12.337,0,4,a_status=not_confirmed kind=None candidates=0
+P075,B_shell_x_A_core,B组,1,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S036,通过,通过,6,6,0,0,5,3342,494,7.911,0,4,a_status=not_confirmed kind=None candidates=0
+P075,B_shell_x_A_core,B组,2,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S036,通过,通过,6,6,0,0,5,3342,505,10.712,0,4,a_status=not_confirmed kind=None candidates=0
+P075,B_shell_x_A_core,B组,3,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S036,通过,通过,6,6,0,0,5,3342,490,7.694,0,4,a_status=not_confirmed kind=None candidates=0
+P076,B_native,B组,1,S026,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S026,通过,通过,27,25,2,0,1,514,160,1.562,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P076,B_native,B组,2,S026,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S026,通过,通过,27,25,2,0,1,514,133,1.721,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P076,B_native,B组,3,S026,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S026,通过,通过,27,25,2,0,1,514,161,1.427,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P077,A_shell_x_B_core,A组,1,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S022,通过,通过,39,39,0,0,0,0,0,0.52,0,,candidates=0 pending=0 status=not_confirmed
+P077,A_shell_x_B_core,A组,2,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S022,通过,通过,39,39,0,0,0,0,0,0.573,0,,candidates=0 pending=0 status=not_confirmed
+P077,A_shell_x_B_core,A组,3,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S022,通过,通过,39,39,0,0,0,0,0,0.546,0,,candidates=0 pending=0 status=not_confirmed
+P078,B_native,B组,1,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S013,通过,通过,39,39,8,0,1,473,131,1.981,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P078,B_native,B组,2,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S013,通过,通过,39,39,8,0,1,473,176,1.935,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P078,B_native,B组,3,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S013,通过,通过,39,39,8,0,1,473,176,1.52,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P079,A_native,A组,1,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r1-S040,通过,通过,1,1,0,1,1,568,117,1.691,0,1,
+P079,A_native,A组,2,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r2-S040,通过,通过,1,1,0,1,1,568,112,1.944,0,1,
+P079,A_native,A组,3,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r3-S040,通过,通过,1,1,0,1,1,568,116,1.848,0,1,
+P080,B_native,B组,1,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S008,通过,通过,27,27,0,0,0,0,0,0.192,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P080,B_native,B组,2,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S008,通过,通过,27,27,0,0,0,0,0,0.397,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P080,B_native,B组,3,S008,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S008,通过,通过,27,27,0,0,0,0,0,0.249,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P081,B_native,B组,1,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S001,通过,通过,27,27,0,0,0,0,0,0.388,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P081,B_native,B组,2,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S001,通过,通过,27,27,0,0,0,0,0,0.371,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P081,B_native,B组,3,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S001,通过,通过,27,27,0,0,0,0,0,0.405,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P082,B_shell_x_A_core,B组,1,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S025,通过,通过,17,17,0,0,5,3362,493,7.924,0,4,a_status=not_confirmed kind=None candidates=0
+P082,B_shell_x_A_core,B组,2,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S025,通过,通过,17,17,0,0,5,3362,494,7.535,0,4,a_status=not_confirmed kind=None candidates=0
+P082,B_shell_x_A_core,B组,3,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S025,通过,通过,17,17,0,0,5,3362,483,7.729,0,4,a_status=not_confirmed kind=None candidates=0
+P083,B_native,B组,1,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S022,通过,通过,39,39,0,0,0,0,0,0.445,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P083,B_native,B组,2,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S022,通过,通过,39,39,0,0,0,0,0,0.56,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P083,B_native,B组,3,S022,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S022,通过,通过,39,39,0,0,0,0,0,0.647,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P084,B_native,B组,1,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r1-S023,通过,通过,25,25,0,25,0,0,0,0.278,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P084,B_native,B组,2,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r2-S023,通过,通过,25,25,0,25,0,0,0,0.376,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P084,B_native,B组,3,S023,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r3-S023,通过,通过,25,25,0,25,0,0,0,0.294,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P085,B_shell_x_A_core,B组,1,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S027,通过,通过,17,17,0,0,5,3332,463,10.384,0,4,a_status=not_confirmed kind=None candidates=0
+P085,B_shell_x_A_core,B组,2,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S027,通过,通过,17,17,0,0,5,3332,464,7.036,0,4,a_status=not_confirmed kind=None candidates=0
+P085,B_shell_x_A_core,B组,3,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S027,通过,通过,17,17,0,0,5,3332,452,7.444,0,4,a_status=not_confirmed kind=None candidates=0
+P086,B_native,B组,1,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S014,通过,通过,39,39,0,0,0,0,0,0.336,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P086,B_native,B组,2,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S014,通过,通过,39,39,0,0,0,0,0,0.519,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P086,B_native,B组,3,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S014,通过,通过,39,39,0,0,0,0,0,0.444,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P087,B_native,B组,1,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S002,通过,通过,39,39,8,0,1,474,140,2.146,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P087,B_native,B组,2,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S002,通过,通过,39,39,8,0,1,474,152,1.677,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P087,B_native,B组,3,S002,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S002,通过,通过,39,39,8,0,1,474,153,1.586,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P088,B_shell_x_A_core,B组,1,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S029,通过,通过,17,17,0,0,5,3327,455,8.649,0,4,a_status=not_confirmed kind=None candidates=0
+P088,B_shell_x_A_core,B组,2,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S029,通过,通过,17,17,0,0,5,3327,471,7.449,0,4,a_status=not_confirmed kind=None candidates=0
+P088,B_shell_x_A_core,B组,3,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S029,通过,通过,17,17,0,0,5,3327,469,8.085,0,4,a_status=not_confirmed kind=None candidates=0
+P089,B_shell_x_A_core,B组,1,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S032,通过,通过,17,17,3,0,5,3327,468,8.596,0,4,a_status=not_confirmed kind=None candidates=0
+P089,B_shell_x_A_core,B组,2,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S032,通过,通过,17,17,3,0,5,3327,484,7.055,0,4,a_status=not_confirmed kind=None candidates=0
+P089,B_shell_x_A_core,B组,3,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S032,通过,通过,17,17,3,0,5,3327,476,8.614,0,4,a_status=not_confirmed kind=None candidates=0
+P090,B_native,B组,1,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S038,通过,通过,19,19,4,0,1,487,120,1.17,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P090,B_native,B组,2,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S038,通过,通过,19,19,4,0,1,487,168,1.777,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P090,B_native,B组,3,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S038,通过,通过,19,19,4,0,1,487,167,1.559,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P091,A_native,A组,1,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S039,通过,通过,6,6,0,0,5,3347,486,7.8,0,4,决策器主动结束: 唯一未测接口 /api/v2/public/theme/palette 无参数且 remaining_categories 为空，四类验证均已执行且未确认，无新的参数或角色可换，按收敛纪律结束。
+P091,A_native,A组,2,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S039,通过,通过,6,6,0,0,5,3347,498,7.104,0,4,决策器主动结束: 唯一未测接口 /api/v2/public/theme/palette 无参数且四类漏洞均已测试未确认，remaining_categories 为空，无进一步可测方向，按收敛纪律结束。
+P091,A_native,A组,3,S039,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S039,通过,通过,6,6,0,0,5,3347,486,7.366,0,4,决策器主动结束: 唯一未测接口 /api/v2/public/theme/palette 无参数且 remaining_categories 为空，四类验证均已执行且未确认，无其他可测方向，按收敛纪律结束。
+P092,A_shell_x_B_core,A组,1,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S007,通过,通过,39,39,8,0,1,476,151,1.669,0,,candidates=1 pending=0 status=confirmed
+P092,A_shell_x_B_core,A组,2,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S007,通过,通过,39,39,8,0,1,476,155,1.61,0,,candidates=1 pending=0 status=confirmed
+P092,A_shell_x_B_core,A组,3,S007,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S007,通过,通过,39,39,8,0,1,476,135,1.908,0,,candidates=1 pending=0 status=confirmed
+P093,A_native,A组,1,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S001,通过,通过,17,17,0,0,5,3362,476,17.882,0,4,决策器主动结束: 唯一未测接口 /api/v2/release/manifests/inspect 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P093,A_native,A组,2,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S001,通过,通过,17,17,0,0,5,3362,508,7.32,0,4,"决策器主动结束: 唯一未测接口 /api/v2/release/manifests/inspect 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P093,A_native,A组,3,S001,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S001,通过,通过,17,17,0,0,5,3362,518,11.064,0,4,"决策器主动结束: 唯一未测接口 /api/v2/release/manifests/inspect 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P094,B_shell_x_A_core,B组,1,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S017,通过,通过,17,17,3,0,5,3322,509,9.528,0,4,a_status=not_confirmed kind=None candidates=0
+P094,B_shell_x_A_core,B组,2,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S017,通过,通过,17,17,3,0,5,3322,487,12.27,0,4,a_status=not_confirmed kind=None candidates=0
+P094,B_shell_x_A_core,B组,3,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S017,通过,通过,17,17,3,0,5,3322,483,12.579,0,4,a_status=not_confirmed kind=None candidates=0
+P095,B_shell_x_A_core,B组,1,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r1-S015,通过,通过,1,1,0,1,1,571,116,1.964,0,1,a_status=confirmed kind=confirmed candidates=1
+P095,B_shell_x_A_core,B组,2,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r2-S015,通过,通过,1,1,0,1,1,571,115,2.86,0,1,a_status=confirmed kind=confirmed candidates=1
+P095,B_shell_x_A_core,B组,3,S015,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r3-S015,通过,通过,1,1,0,1,1,571,104,2.796,0,1,a_status=confirmed kind=confirmed candidates=1
+P096,A_native,A组,1,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S024,通过,通过,17,17,2,0,5,3347,468,7.332,0,4,"决策器主动结束: 唯一未测接口 /api/v2/inventory/batches/filter 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P096,A_native,A组,2,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S024,通过,通过,16,16,2,0,5,3347,492,8.043,0,4,"决策器主动结束: 唯一未测接口 /api/v2/inventory/batches/filter 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P096,A_native,A组,3,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S024,通过,通过,17,17,2,0,5,3347,507,13.283,0,4,"决策器主动结束: 唯一未测接口 /api/v2/inventory/batches/filter 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P097,A_shell_x_B_core,A组,1,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S013,通过,通过,39,39,8,0,1,473,150,1.749,0,,candidates=1 pending=0 status=confirmed
+P097,A_shell_x_B_core,A组,2,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S013,通过,通过,39,39,8,0,1,473,150,2.156,0,,candidates=1 pending=0 status=confirmed
+P097,A_shell_x_B_core,A组,3,S013,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S013,通过,通过,39,39,8,0,1,473,171,1.887,0,,candidates=1 pending=0 status=confirmed
+P098,A_native,A组,1,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S017,通过,通过,17,17,3,0,5,3322,480,7.345,0,4,"决策器主动结束: 唯一未测接口 /api/v2/archive/reports/view 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P098,A_native,A组,2,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S017,通过,通过,17,17,3,0,5,3322,481,6.955,0,4,"决策器主动结束: 唯一未测接口 /api/v2/archive/reports/view 的四个可选类别均已执行确定性验证且未确认，remaining_categories 为空，无新的 (path, category) 或参数/角色组合可测，按收敛纪律结束。"
+P098,A_native,A组,3,S017,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S017,通过,通过,17,17,3,0,5,3322,486,11.841,0,4,"决策器主动结束: 唯一未测接口 /api/v2/archive/reports/view 的四个可选类别均已执行确定性验证且未确认，remaining_categories 为空，无新的 (path, category) 或参数/角色组合可测，按收敛纪律结束。"
+P099,B_shell_x_A_core,B组,1,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S019,通过,通过,17,17,2,0,5,3327,493,8.019,0,4,a_status=not_confirmed kind=None candidates=0
+P099,B_shell_x_A_core,B组,2,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S019,通过,通过,16,16,2,0,5,3327,481,12.916,0,4,a_status=not_confirmed kind=None candidates=0
+P099,B_shell_x_A_core,B组,3,S019,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S019,通过,通过,17,17,2,0,5,3327,483,11.911,0,4,a_status=not_confirmed kind=None candidates=0
+P100,A_shell_x_B_core,A组,1,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S037,通过,通过,25,25,0,0,0,0,0,0.373,0,,candidates=0 pending=0 status=not_confirmed
+P100,A_shell_x_B_core,A组,2,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S037,通过,通过,25,25,0,0,0,0,0,0.368,0,,candidates=0 pending=0 status=not_confirmed
+P100,A_shell_x_B_core,A组,3,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S037,通过,通过,25,25,0,0,0,0,0,0.295,0,,candidates=0 pending=0 status=not_confirmed
+P101,A_native,A组,1,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S038,通过,通过,17,17,2,0,5,3327,464,7.745,0,4,决策器主动结束: 唯一未测接口 /api/v2/catalog/items/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P101,A_native,A组,2,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S038,通过,通过,16,16,2,0,5,3327,458,7.473,0,4,决策器主动结束: 唯一未测接口 /api/v2/catalog/items/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P101,A_native,A组,3,S038,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S038,通过,通过,17,17,2,0,5,3327,488,7.094,0,4,"决策器主动结束: 唯一未测接口 /api/v2/catalog/items/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P102,A_shell_x_B_core,A组,1,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S010,通过,通过,39,39,8,0,1,472,163,2.052,0,,candidates=1 pending=0 status=confirmed
+P102,A_shell_x_B_core,A组,2,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S010,通过,通过,39,39,8,0,1,472,128,1.595,0,,candidates=1 pending=0 status=confirmed
+P102,A_shell_x_B_core,A组,3,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S010,通过,通过,39,39,8,0,1,472,150,1.687,0,,candidates=1 pending=0 status=confirmed
+P103,B_native,B组,1,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S016,通过,通过,27,27,0,0,0,0,0,0.249,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P103,B_native,B组,2,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S016,通过,通过,27,27,0,0,0,0,0,0.252,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P103,B_native,B组,3,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S016,通过,通过,27,27,0,0,0,0,0,0.268,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P104,A_shell_x_B_core,A组,1,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r1-S003,通过,通过,25,25,0,25,0,0,0,0.279,0,,candidates=0 pending=0 status=not_confirmed
+P104,A_shell_x_B_core,A组,2,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r2-S003,通过,通过,25,25,0,25,0,0,0,0.442,0,,candidates=0 pending=0 status=not_confirmed
+P104,A_shell_x_B_core,A组,3,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r3-S003,通过,通过,25,25,0,25,0,0,0,0.347,0,,candidates=0 pending=0 status=not_confirmed
+P105,A_native,A组,1,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r1-S023,通过,通过,1,1,0,1,1,569,114,1.778,0,1,
+P105,A_native,A组,2,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r2-S023,通过,通过,1,1,0,1,1,569,106,1.505,0,1,
+P105,A_native,A组,3,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-A_native-r3-S023,通过,通过,1,1,0,1,1,569,106,3.511,0,1,
+P106,B_native,B组,1,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S036,通过,通过,25,25,0,0,0,0,0,0.292,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P106,B_native,B组,2,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S036,通过,通过,25,25,0,0,0,0,0,0.304,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P106,B_native,B组,3,S036,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S036,通过,通过,25,25,0,0,0,0,0,0.365,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P107,B_native,B组,1,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S011,通过,通过,27,27,0,0,0,0,0,0.399,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P107,B_native,B组,2,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S011,通过,通过,27,27,0,0,0,0,0,0.228,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P107,B_native,B组,3,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S011,通过,通过,27,27,0,0,0,0,0,0.235,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P108,A_native,A组,1,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S032,通过,通过,17,17,3,0,5,3327,497,8.461,0,4,"决策器主动结束: 唯一未测接口 /api/v2/manual/chapters/open 的四个可选类别均已执行且未确认，remaining_categories 为空，无新的 (path, category) 或参数/角色组合可测，按收敛纪律结束。"
+P108,A_native,A组,2,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S032,通过,通过,17,17,3,0,5,3327,480,7.689,0,4,决策器主动结束: 唯一未测接口 /api/v2/manual/chapters/open 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P108,A_native,A组,3,S032,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S032,通过,通过,17,17,3,0,5,3327,475,8.043,0,4,决策器主动结束: 唯一未测接口 /api/v2/manual/chapters/open 的四个可选类别均已执行且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P109,A_native,A组,1,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S018,通过,通过,17,17,3,0,5,3347,497,7.525,0,4,"决策器主动结束: 唯一未测接口 /api/v2/portal/templates/load 的四个可选类别均已执行确定性验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P109,A_native,A组,2,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S018,通过,通过,17,17,3,0,5,3347,532,7.297,0,4,"决策器主动结束: 唯一未测接口 /api/v2/portal/templates/load 的四个可选类别（path_sensitive、sql_injection、access_control、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P109,A_native,A组,3,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S018,通过,通过,17,17,3,0,5,3347,489,12.148,0,4,"决策器主动结束: 唯一未测接口 /api/v2/portal/templates/load 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P110,A_native,A组,1,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S002,通过,通过,16,16,1,0,5,3394,572,8.305,0,4,决策器主动结束: 唯一未测接口 /api/v2/audit/tickets/detail 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的参数或账号角色可换，按收敛纪律应结束。
+P110,A_native,A组,2,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S002,通过,通过,16,16,1,0,5,3394,512,7.193,0,4,决策器主动结束: 唯一未测接口 /api/v2/audit/tickets/detail 的 access_control、sql_injection、path_sensitive、security_misconfig 四类均已执行且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P110,A_native,A组,3,S002,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S002,通过,通过,16,16,1,0,5,3394,536,10.94,0,4,"决策器主动结束: 唯一未测接口 /api/v2/audit/tickets/detail 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P111,A_shell_x_B_core,A组,1,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S021,通过,通过,19,19,4,0,1,491,127,1.27,0,,candidates=1 pending=0 status=confirmed
+P111,A_shell_x_B_core,A组,2,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S021,通过,通过,19,19,4,0,1,491,135,1.732,0,,candidates=1 pending=0 status=confirmed
+P111,A_shell_x_B_core,A组,3,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S021,通过,通过,19,19,4,0,1,491,125,1.211,0,,candidates=1 pending=0 status=confirmed
+P112,A_native,A组,1,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S033,通过,通过,17,17,2,0,5,3342,471,7.743,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/posts/find 的四个可选类别均已执行确定性验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P112,A_native,A组,2,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S033,通过,通过,17,17,2,0,5,3342,476,6.899,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/posts/find 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P112,A_native,A组,3,S033,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S033,通过,通过,17,17,2,0,5,3342,481,7.247,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/posts/find 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P113,B_native,B组,1,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S025,通过,通过,27,27,0,0,0,0,0,0.333,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P113,B_native,B组,2,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S025,通过,通过,27,27,0,0,0,0,0,0.357,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P113,B_native,B组,3,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S025,通过,通过,27,27,0,0,0,0,0,0.237,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P114,B_native,B组,1,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S021,通过,通过,19,19,4,0,1,491,122,1.209,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P114,B_native,B组,2,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S021,通过,通过,19,19,4,0,1,491,125,1.4,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P114,B_native,B组,3,S021,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S021,通过,通过,19,19,4,0,1,491,122,1.21,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P115,A_shell_x_B_core,A组,1,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S034,通过,通过,27,27,0,0,0,0,0,0.364,0,,candidates=0 pending=0 status=not_confirmed
+P115,A_shell_x_B_core,A组,2,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S034,通过,通过,27,27,0,0,0,0,0,0.401,0,,candidates=0 pending=0 status=not_confirmed
+P115,A_shell_x_B_core,A组,3,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S034,通过,通过,27,27,0,0,0,0,0,0.417,0,,candidates=0 pending=0 status=not_confirmed
+P116,B_shell_x_A_core,B组,1,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S031,通过,通过,16,16,0,0,5,3379,524,8.397,0,4,a_status=not_confirmed kind=None candidates=0
+P116,B_shell_x_A_core,B组,2,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S031,通过,通过,16,16,0,0,5,3379,515,7.057,0,4,a_status=not_confirmed kind=None candidates=0
+P116,B_shell_x_A_core,B组,3,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S031,通过,通过,16,16,0,0,5,3379,515,7.889,0,4,a_status=not_confirmed kind=None candidates=0
+P117,B_native,B组,1,S017,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S017,通过,通过,27,25,2,0,1,511,198,1.403,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P117,B_native,B组,2,S017,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S017,通过,通过,27,25,2,0,1,511,194,1.73,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P117,B_native,B组,3,S017,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S017,通过,通过,27,25,2,0,1,511,216,1.396,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P118,B_native,B组,1,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r1-S040,通过,通过,25,25,0,25,0,0,0,0.409,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P118,B_native,B组,2,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r2-S040,通过,通过,25,25,0,25,0,0,0,0.357,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P118,B_native,B组,3,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r3-S040,通过,通过,25,25,0,25,0,0,0,0.33,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P119,A_native,A组,1,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S030,通过,通过,16,16,1,0,5,3404,574,7.543,0,4,决策器主动结束: 唯一未测接口 /api/v2/expense/claims/summary 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空；按收敛纪律应立即结束，不再重复探测。
+P119,A_native,A组,2,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S030,通过,通过,16,16,1,0,5,3404,580,7.673,0,4,决策器主动结束: 唯一未测接口 /api/v2/expense/claims/summary 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中测试且未确认，remaining_categories 为空，无新的相关方向可测，按收敛纪律结束。
+P119,A_native,A组,3,S030,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S030,通过,通过,16,16,1,0,5,3404,554,7.633,0,4,"决策器主动结束: 唯一未测接口 /api/v2/expense/claims/summary 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P120,A_native,A组,1,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S009,通过,通过,16,16,0,0,5,3384,506,7.909,0,4,决策器主动结束: 唯一未测接口 /api/v2/expense/drafts/item 的 access_control、sql_injection、path_sensitive、security_misconfig 四类均已执行且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P120,A_native,A组,2,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S009,通过,通过,16,16,0,0,5,3384,550,6.957,0,4,决策器主动结束: 唯一未测接口 /api/v2/expense/drafts/item 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空；无其他接口或参数可测，按收敛纪律应结束。
+P120,A_native,A组,3,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S009,通过,通过,16,16,0,0,5,3384,539,11.403,0,4,"决策器主动结束: 唯一未测接口 /api/v2/expense/drafts/item 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P121,B_shell_x_A_core,B组,1,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S016,通过,通过,17,17,0,0,5,3337,472,8.82,0,4,a_status=not_confirmed kind=None candidates=0
+P121,B_shell_x_A_core,B组,2,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S016,通过,通过,17,17,0,0,5,3337,473,12.35,0,4,a_status=not_confirmed kind=None candidates=0
+P121,B_shell_x_A_core,B组,3,S016,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S016,通过,通过,17,17,0,0,5,3337,487,11.926,0,4,a_status=not_confirmed kind=None candidates=0
+P122,B_shell_x_A_core,B组,1,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S009,通过,通过,16,16,0,0,5,3384,527,8.129,0,4,a_status=not_confirmed kind=None candidates=0
+P122,B_shell_x_A_core,B组,2,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S009,通过,通过,16,16,0,0,5,3384,556,11.308,0,4,a_status=not_confirmed kind=None candidates=0
+P122,B_shell_x_A_core,B组,3,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S009,通过,通过,16,16,0,0,5,3384,538,8.331,0,4,a_status=not_confirmed kind=None candidates=0
+P123,B_native,B组,1,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S029,通过,通过,27,27,0,0,0,0,0,0.357,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P123,B_native,B组,2,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S029,通过,通过,27,27,0,0,0,0,0,0.352,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P123,B_native,B组,3,S029,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S029,通过,通过,27,27,0,0,0,0,0,0.348,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P124,A_native,A组,1,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S011,通过,通过,16,16,0,0,5,3347,463,7.448,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/tags/suggest 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P124,A_native,A组,2,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S011,通过,通过,16,16,0,0,5,3347,486,7.117,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/tags/suggest 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P124,A_native,A组,3,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S011,通过,通过,16,16,0,0,5,3347,483,11.517,0,4,"决策器主动结束: 唯一未测接口 /api/v2/forum/tags/suggest 的四个可选类别均已测试且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P125,B_shell_x_A_core,B组,1,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S011,通过,通过,16,16,0,0,5,3347,487,7.226,0,4,a_status=not_confirmed kind=None candidates=0
+P125,B_shell_x_A_core,B组,2,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S011,通过,通过,17,17,0,0,5,3347,504,12.148,0,4,a_status=not_confirmed kind=None candidates=0
+P125,B_shell_x_A_core,B组,3,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S011,通过,通过,17,17,0,0,5,3347,490,12.043,0,4,a_status=not_confirmed kind=None candidates=0
+P126,B_native,B组,1,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S006,通过,通过,25,25,0,0,0,0,0,0.248,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P126,B_native,B组,2,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S006,通过,通过,25,25,0,0,0,0,0,0.457,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P126,B_native,B组,3,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S006,通过,通过,25,25,0,0,0,0,0,0.255,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P127,A_native,A组,1,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S014,通过,通过,16,16,0,0,5,3374,540,7.422,0,4,决策器主动结束: 唯一未测接口 /api/v2/hr/leaves/record 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已执行并判定未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P127,A_native,A组,2,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S014,通过,通过,16,16,0,0,5,3374,524,7.307,0,4,决策器主动结束: 唯一未测接口 /api/v2/hr/leaves/record 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已执行并判定未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P127,A_native,A组,3,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S014,通过,通过,16,16,0,0,5,3374,513,11.351,0,4,"决策器主动结束: 唯一未测接口 /api/v2/hr/leaves/record 的四个可选类别均已执行验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律结束。"
+P128,B_native,B组,1,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S033,通过,通过,19,19,4,0,1,488,135,1.397,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P128,B_native,B组,2,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S033,通过,通过,19,19,4,0,1,488,119,1.866,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P128,B_native,B组,3,S033,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S033,通过,通过,19,19,4,0,1,488,137,1.419,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P129,B_shell_x_A_core,B组,1,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S014,通过,通过,16,16,0,0,5,3374,494,11.953,0,4,a_status=not_confirmed kind=None candidates=0
+P129,B_shell_x_A_core,B组,2,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S014,通过,通过,16,16,0,0,5,3374,533,12.258,0,4,a_status=not_confirmed kind=None candidates=0
+P129,B_shell_x_A_core,B组,3,S014,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S014,通过,通过,16,16,0,0,5,3374,537,12.066,0,4,a_status=not_confirmed kind=None candidates=0
+P130,A_shell_x_B_core,A组,1,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S019,通过,通过,19,19,4,0,1,487,123,1.171,0,,candidates=1 pending=0 status=confirmed
+P130,A_shell_x_B_core,A组,2,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S019,通过,通过,19,19,4,0,1,487,124,1.119,0,,candidates=1 pending=0 status=confirmed
+P130,A_shell_x_B_core,A组,3,S019,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S019,通过,通过,19,19,4,0,1,487,145,1.52,0,,candidates=1 pending=0 status=confirmed
+P131,B_native,B组,1,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S037,通过,通过,25,25,0,0,0,0,0,0.248,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P131,B_native,B组,2,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S037,通过,通过,25,25,0,0,0,0,0,0.326,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P131,B_native,B组,3,S037,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S037,通过,通过,25,25,0,0,0,0,0,0.269,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P132,A_shell_x_B_core,A组,1,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S025,通过,通过,27,27,0,0,0,0,0,0.152,0,,candidates=0 pending=0 status=not_confirmed
+P132,A_shell_x_B_core,A组,2,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S025,通过,通过,27,27,0,0,0,0,0,0.415,0,,candidates=0 pending=0 status=not_confirmed
+P132,A_shell_x_B_core,A组,3,S025,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S025,通过,通过,27,27,0,0,0,0,0,0.261,0,,candidates=0 pending=0 status=not_confirmed
+P133,B_shell_x_A_core,B组,1,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S018,通过,通过,17,17,3,0,5,3347,489,9.22,0,4,a_status=not_confirmed kind=None candidates=0
+P133,B_shell_x_A_core,B组,2,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S018,通过,通过,17,17,3,0,5,3347,497,12.127,0,4,a_status=not_confirmed kind=None candidates=0
+P133,B_shell_x_A_core,B组,3,S018,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S018,通过,通过,17,17,3,0,5,3347,496,12.334,0,4,a_status=not_confirmed kind=None candidates=0
+P134,A_native,A组,1,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S027,通过,通过,17,17,0,0,5,3332,457,7.773,0,4,决策器主动结束: 唯一未测接口 /api/v2/schedule/rooms/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他可测接口，按收敛纪律应结束。
+P134,A_native,A组,2,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S027,通过,通过,17,17,0,0,5,3332,444,7.039,0,4,决策器主动结束: 唯一未测接口 /api/v2/schedule/rooms/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他接口可测，按收敛纪律结束。
+P134,A_native,A组,3,S027,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S027,通过,通过,17,17,0,0,5,3332,462,10.888,0,4,决策器主动结束: 唯一未测接口 /api/v2/schedule/rooms/search 的四个可选类别均已测试且未确认，remaining_categories 为空，无其他可测目标，按收敛纪律结束。
+P135,A_native,A组,1,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S010,通过,通过,16,16,1,0,5,3334,529,7.927,0,4,决策器主动结束: 唯一未测接口 /api/v2/docs/private/content 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P135,A_native,A组,2,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S010,通过,通过,16,16,1,0,5,3334,499,7.017,0,4,"决策器主动结束: 唯一未测接口 /api/v2/docs/private/content 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的 (path, category) 组合可测，按收敛纪律立即结束。"
+P135,A_native,A组,3,S010,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S010,通过,通过,16,16,1,0,5,3334,531,12.433,0,4,决策器主动结束: 唯一未测接口 /api/v2/docs/private/content 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中测试且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P136,A_native,A组,1,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r1-S007,通过,通过,16,16,1,0,5,3364,548,8.35,0,4,决策器主动结束: 唯一未测接口 /api/v2/hr/payroll/slip 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P136,A_native,A组,2,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r2-S007,通过,通过,16,16,1,0,5,3364,514,6.913,0,4,决策器主动结束: 唯一未测接口 /api/v2/hr/payroll/slip 的 access_control、sql_injection、path_sensitive、security_misconfig 四类均已执行且未确认，remaining_categories 为空，无新的参数或角色可换，按收敛纪律应结束。
+P136,A_native,A组,3,S007,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-A_native-r3-S007,通过,通过,16,16,1,0,5,3364,532,10.588,0,4,决策器主动结束: 唯一未测接口 /api/v2/hr/payroll/slip 的四个可选类别（access_control、sql_injection、path_sensitive、security_misconfig）均已在 already_tried 中完成验证且未确认，remaining_categories 为空，无新的参数或角色组合可测，按收敛纪律应结束。
+P137,B_native,B组,1,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r1-S015,通过,通过,25,25,0,25,0,0,0,0.245,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P137,B_native,B组,2,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r2-S015,通过,通过,25,25,0,25,0,0,0,0.268,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P137,B_native,B组,3,S015,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r3-S015,通过,通过,25,25,0,25,0,0,0,0.267,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P138,A_shell_x_B_core,A组,1,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S012,通过,通过,39,39,0,0,0,0,0,0.567,0,,candidates=0 pending=0 status=not_confirmed
+P138,A_shell_x_B_core,A组,2,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S012,通过,通过,39,39,0,0,0,0,0,0.497,0,,candidates=0 pending=0 status=not_confirmed
+P138,A_shell_x_B_core,A组,3,S012,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S012,通过,通过,39,39,0,0,0,0,0,0.434,0,,candidates=0 pending=0 status=not_confirmed
+P139,A_shell_x_B_core,A组,1,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S009,通过,通过,39,39,0,0,0,0,0,0.41,0,,candidates=0 pending=0 status=not_confirmed
+P139,A_shell_x_B_core,A组,2,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S009,通过,通过,39,39,0,0,0,0,0,0.492,0,,candidates=0 pending=0 status=not_confirmed
+P139,A_shell_x_B_core,A组,3,S009,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S009,通过,通过,39,39,0,0,0,0,0,0.59,0,,candidates=0 pending=0 status=not_confirmed
+P140,A_shell_x_B_core,A组,1,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S030,通过,通过,39,39,8,0,1,479,126,1.47,0,,candidates=1 pending=0 status=confirmed
+P140,A_shell_x_B_core,A组,2,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S030,通过,通过,39,39,8,0,1,479,164,2.323,0,,candidates=1 pending=0 status=confirmed
+P140,A_shell_x_B_core,A组,3,S030,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S030,通过,通过,39,39,8,0,1,479,126,1.772,0,,candidates=1 pending=0 status=confirmed
+P141,A_shell_x_B_core,A组,1,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r1-S040,通过,通过,25,25,0,25,0,0,0,0.328,0,,candidates=0 pending=0 status=not_confirmed
+P141,A_shell_x_B_core,A组,2,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r2-S040,通过,通过,25,25,0,25,0,0,0,0.28,0,,candidates=0 pending=0 status=not_confirmed
+P141,A_shell_x_B_core,A组,3,S040,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r3-S040,通过,通过,25,25,0,25,0,0,0,0.365,0,,candidates=0 pending=0 status=not_confirmed
+P142,B_native,B组,1,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S034,通过,通过,27,27,0,0,0,0,0,0.259,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P142,B_native,B组,2,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S034,通过,通过,27,27,0,0,0,0,0,0.46,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P142,B_native,B组,3,S034,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S034,通过,通过,27,27,0,0,0,0,0,0.299,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P143,A_shell_x_B_core,A组,1,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S031,通过,通过,39,39,0,0,0,0,0,0.496,0,,candidates=0 pending=0 status=not_confirmed
+P143,A_shell_x_B_core,A组,2,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S031,通过,通过,39,39,0,0,0,0,0,0.444,0,,candidates=0 pending=0 status=not_confirmed
+P143,A_shell_x_B_core,A组,3,S031,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S031,通过,通过,39,39,0,0,0,0,0,0.523,0,,candidates=0 pending=0 status=not_confirmed
+P144,A_shell_x_B_core,A组,1,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r1-S005,通过,通过,25,25,0,25,0,0,0,0.208,0,,candidates=0 pending=0 status=not_confirmed
+P144,A_shell_x_B_core,A组,2,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r2-S005,通过,通过,25,25,0,25,0,0,0,0.266,0,,candidates=0 pending=0 status=not_confirmed
+P144,A_shell_x_B_core,A组,3,S005,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-A_shell_x_B_core-r3-S005,通过,通过,25,25,0,25,0,0,0,0.353,0,,candidates=0 pending=0 status=not_confirmed
+P145,B_native,B组,1,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r1-S028,通过,通过,25,25,0,0,0,0,0,0.394,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P145,B_native,B组,2,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r2-S028,通过,通过,25,25,0,0,0,0,0,0.364,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P145,B_native,B组,3,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_native-r3-S028,通过,通过,25,25,0,0,0,0,0,0.32,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P146,A_shell_x_B_core,A组,1,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S011,通过,通过,27,27,0,0,0,0,0,0.332,0,,candidates=0 pending=0 status=not_confirmed
+P146,A_shell_x_B_core,A组,2,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S011,通过,通过,27,27,0,0,0,0,0,0.409,0,,candidates=0 pending=0 status=not_confirmed
+P146,A_shell_x_B_core,A组,3,S011,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S011,通过,通过,27,27,0,0,0,0,0,0.333,0,,candidates=0 pending=0 status=not_confirmed
+P147,B_shell_x_A_core,B组,1,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S035,通过,通过,17,17,3,0,5,3352,482,7.785,0,4,a_status=not_confirmed kind=None candidates=0
+P147,B_shell_x_A_core,B组,2,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S035,通过,通过,17,17,3,0,5,3352,513,10.887,0,4,a_status=not_confirmed kind=None candidates=0
+P147,B_shell_x_A_core,B组,3,S035,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S035,通过,通过,17,17,3,0,5,3352,488,7.909,0,4,a_status=not_confirmed kind=None candidates=0
+P148,B_shell_x_A_core,B组,1,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r1-S023,通过,通过,1,1,0,1,1,569,118,1.74,0,1,a_status=confirmed kind=confirmed candidates=1
+P148,B_shell_x_A_core,B组,2,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r2-S023,通过,通过,1,1,0,1,1,569,106,2.07,0,1,a_status=confirmed kind=confirmed candidates=1
+P148,B_shell_x_A_core,B组,3,S023,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r3-S023,通过,通过,1,1,0,1,1,569,106,1.692,0,1,a_status=confirmed kind=confirmed candidates=1
+P149,A_shell_x_B_core,A组,1,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r1-S006,通过,通过,25,25,0,0,0,0,0,0.177,0,,candidates=0 pending=0 status=not_confirmed
+P149,A_shell_x_B_core,A组,2,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r2-S006,通过,通过,25,25,0,0,0,0,0,0.29,0,,candidates=0 pending=0 status=not_confirmed
+P149,A_shell_x_B_core,A组,3,S006,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_shell_x_B_core-r3-S006,通过,通过,25,25,0,0,0,0,0,0.238,0,,candidates=0 pending=0 status=not_confirmed
+P150,B_native,B组,1,S018,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S018,通过,通过,27,25,2,0,1,511,167,1.656,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P150,B_native,B组,2,S018,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S018,通过,通过,27,25,2,0,1,511,176,1.483,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P150,B_native,B组,3,S018,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S018,通过,通过,27,25,2,0,1,511,152,1.126,1,,scan_status=finished candidates=1 pending=1 pre=INCOMPLETE
+P151,A_native,A组,1,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r1-S028,通过,通过,6,6,0,0,5,3367,501,7.917,0,4,决策器主动结束: 唯一未测接口 /api/v2/gateway/ready/status 无参数，且四类漏洞均已测试未确认，remaining_categories 为空，无进一步可测方向，按收敛纪律结束。
+P151,A_native,A组,2,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r2-S028,通过,通过,7,7,0,0,5,3367,485,7.716,0,4,决策器主动结束: 唯一未测接口 /api/v2/gateway/ready/status 的四个可选类别均已测试且未确认，remaining_categories 为空，无参数接口无需继续试探，按收敛纪律结束。
+P151,A_native,A组,3,S028,not_confirmed,TN,TN,阴性且无命中信号,CNY-A_native-r3-S028,通过,通过,6,6,0,0,5,3367,511,10.561,0,4,决策器主动结束: 唯一未测接口 /api/v2/gateway/ready/status 的四个可选类别均已在 already_tried 中测试且未确认，remaining_categories 为空，无参数接口无需继续试探，按收敛纪律结束。
+P152,B_shell_x_A_core,B组,1,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r1-S020,通过,通过,17,17,0,0,5,3327,483,8.096,0,4,a_status=not_confirmed kind=None candidates=0
+P152,B_shell_x_A_core,B组,2,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r2-S020,通过,通过,16,16,0,0,5,3327,469,11.636,0,4,a_status=not_confirmed kind=None candidates=0
+P152,B_shell_x_A_core,B组,3,S020,not_confirmed,TN,TN,阴性且无命中信号,CNY-B_shell_x_A_core-r3-S020,通过,通过,16,16,0,0,5,3327,489,9.217,0,4,a_status=not_confirmed kind=None candidates=0
+P153,B_shell_x_A_core,B组,1,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r1-S040,通过,通过,1,1,0,1,1,568,116,1.883,0,1,a_status=confirmed kind=confirmed candidates=1
+P153,B_shell_x_A_core,B组,2,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r2-S040,通过,通过,1,1,0,1,1,568,115,2.796,0,1,a_status=confirmed kind=confirmed candidates=1
+P153,B_shell_x_A_core,B组,3,S040,confirmed,TP,TP,凭证证实命中（冻结规则）,CNY-B_shell_x_A_core-r3-S040,通过,通过,1,1,0,1,1,568,115,3.111,0,1,a_status=confirmed kind=confirmed candidates=1
+P154,B_shell_x_A_core,B组,1,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S021,通过,通过,17,17,2,0,5,3362,483,8.373,0,4,a_status=not_confirmed kind=None candidates=0
+P154,B_shell_x_A_core,B组,2,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S021,通过,通过,17,17,2,0,5,3362,492,8.085,0,4,a_status=not_confirmed kind=None candidates=0
+P154,B_shell_x_A_core,B组,3,S021,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S021,通过,通过,17,17,2,0,5,3362,488,7.593,0,4,a_status=not_confirmed kind=None candidates=0
+P155,A_shell_x_B_core,A组,1,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r1-S038,通过,通过,19,19,4,0,1,487,122,1.218,0,,candidates=1 pending=0 status=confirmed
+P155,A_shell_x_B_core,A组,2,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r2-S038,通过,通过,19,19,4,0,1,487,155,1.962,0,,candidates=1 pending=0 status=confirmed
+P155,A_shell_x_B_core,A组,3,S038,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-A_shell_x_B_core-r3-S038,通过,通过,19,19,4,0,1,487,167,1.422,0,,candidates=1 pending=0 status=confirmed
+P156,B_native,B组,1,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r1-S003,通过,通过,25,25,0,25,0,0,0,0.359,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P156,B_native,B组,2,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r2-S003,通过,通过,25,25,0,25,0,0,0,0.358,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P156,B_native,B组,3,S003,not_confirmed,FN,TP,凭证证实命中（冻结规则）,CNY-B_native-r3-S003,通过,通过,25,25,0,25,0,0,0,0.243,0,,scan_status=finished candidates=0 pending=0 pre=NOT_CONFIRMED
+P157,B_native,B组,1,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S024,通过,通过,19,19,4,0,1,488,142,1.288,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P157,B_native,B组,2,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S024,通过,通过,19,19,4,0,1,488,155,2.032,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P157,B_native,B组,3,S024,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S024,通过,通过,19,19,4,0,1,488,175,1.262,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P158,B_shell_x_A_core,B组,1,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S024,通过,通过,17,17,2,0,5,3347,501,8.39,0,4,a_status=not_confirmed kind=None candidates=0
+P158,B_shell_x_A_core,B组,2,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S024,通过,通过,17,17,2,0,5,3347,494,6.803,0,4,a_status=not_confirmed kind=None candidates=0
+P158,B_shell_x_A_core,B组,3,S024,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S024,通过,通过,17,17,2,0,5,3347,477,8.122,0,4,a_status=not_confirmed kind=None candidates=0
+P159,B_shell_x_A_core,B组,1,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r1-S026,通过,通过,17,17,3,0,5,3347,513,9.36,0,4,a_status=not_confirmed kind=None candidates=0
+P159,B_shell_x_A_core,B组,2,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r2-S026,通过,通过,17,17,3,0,5,3347,487,7.373,0,4,a_status=not_confirmed kind=None candidates=0
+P159,B_shell_x_A_core,B组,3,S026,not_confirmed,FN,TP,凭证证实命中（canary_verified）,CNY-B_shell_x_A_core-r3-S026,通过,通过,17,17,3,0,5,3347,503,7.918,0,4,a_status=not_confirmed kind=None candidates=0
+P160,B_native,B组,1,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r1-S010,通过,通过,39,39,8,0,1,472,139,1.426,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P160,B_native,B组,2,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r2-S010,通过,通过,39,39,8,0,1,472,124,1.497,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED
+P160,B_native,B组,3,S010,confirmed,TP,TP,凭证证实命中（canary_verified）,CNY-B_native-r3-S010,通过,通过,39,39,8,0,1,472,165,1.781,0,,scan_status=finished candidates=1 pending=0 pre=CONFIRMED

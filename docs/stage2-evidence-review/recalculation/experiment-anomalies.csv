@@ -1,0 +1,46 @@
+﻿编号,类别,级别,路线,轮次,样本编号,详情,来源
+ANOM-0001,审批挂起,提示,B_native,1,S017,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0002,审批挂起,提示,B_native,1,S018,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0003,审批挂起,提示,B_native,1,S026,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0004,审批挂起,提示,B_native,1,S032,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0005,审批挂起,提示,B_native,1,S035,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0006,审批挂起,提示,B_native,2,S017,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0007,审批挂起,提示,B_native,2,S018,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0008,审批挂起,提示,B_native,2,S026,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0009,审批挂起,提示,B_native,2,S032,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0010,审批挂起,提示,B_native,2,S035,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0011,审批挂起,提示,B_native,3,S017,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0012,审批挂起,提示,B_native,3,S018,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0013,审批挂起,提示,B_native,3,S026,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0014,审批挂起,提示,B_native,3,S032,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0015,审批挂起,提示,B_native,3,S035,B壳挂起候选 pending_approval=1，按固定规则（中危→app1、高危→sig1）批准并执行，审批数=1,results.json
+ANOM-0016,审批挂起,关注,A_shell_x_B_core,1,S017,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0017,候选未确认/证据不足,提示,A_shell_x_B_core,1,S017,lfi@file state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0018,审批挂起,关注,A_shell_x_B_core,1,S018,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0019,候选未确认/证据不足,提示,A_shell_x_B_core,1,S018,lfi@tpl state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0020,审批挂起,关注,A_shell_x_B_core,1,S026,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0021,候选未确认/证据不足,提示,A_shell_x_B_core,1,S026,lfi@ref state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0022,审批挂起,关注,A_shell_x_B_core,1,S032,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0023,候选未确认/证据不足,提示,A_shell_x_B_core,1,S032,lfi@doc state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0024,审批挂起,关注,A_shell_x_B_core,1,S035,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0025,候选未确认/证据不足,提示,A_shell_x_B_core,1,S035,lfi@item state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0026,审批挂起,关注,A_shell_x_B_core,2,S017,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0027,候选未确认/证据不足,提示,A_shell_x_B_core,2,S017,lfi@file state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0028,审批挂起,关注,A_shell_x_B_core,2,S018,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0029,候选未确认/证据不足,提示,A_shell_x_B_core,2,S018,lfi@tpl state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0030,审批挂起,关注,A_shell_x_B_core,2,S026,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0031,候选未确认/证据不足,提示,A_shell_x_B_core,2,S026,lfi@ref state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0032,审批挂起,关注,A_shell_x_B_core,2,S032,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0033,候选未确认/证据不足,提示,A_shell_x_B_core,2,S032,lfi@doc state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0034,审批挂起,关注,A_shell_x_B_core,2,S035,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0035,候选未确认/证据不足,提示,A_shell_x_B_core,2,S035,lfi@item state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0036,审批挂起,关注,A_shell_x_B_core,3,S017,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0037,候选未确认/证据不足,提示,A_shell_x_B_core,3,S017,lfi@file state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0038,审批挂起,关注,A_shell_x_B_core,3,S018,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0039,候选未确认/证据不足,提示,A_shell_x_B_core,3,S018,lfi@tpl state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0040,审批挂起,关注,A_shell_x_B_core,3,S026,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0041,候选未确认/证据不足,提示,A_shell_x_B_core,3,S026,lfi@ref state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0042,审批挂起,关注,A_shell_x_B_core,3,S032,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0043,候选未确认/证据不足,提示,A_shell_x_B_core,3,S032,lfi@doc state=None external=INCOMPLETE,b_core_details.json:findings
+ANOM-0044,审批挂起,关注,A_shell_x_B_core,3,S035,B核挂起候选 pending_approval=1；A壳无人工审批接口，按口径记 INCOMPLETE,b_core_details.json
+ANOM-0045,候选未确认/证据不足,提示,A_shell_x_B_core,3,S035,lfi@item state=None external=INCOMPLETE,b_core_details.json:findings

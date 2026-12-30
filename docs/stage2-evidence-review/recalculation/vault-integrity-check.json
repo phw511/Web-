@@ -1,0 +1,10 @@
+{
+ "total": 480,
+ "hmac_recheck_ok": 480,
+ "hmac_recheck_failed": [],
+ "digest_ok": 480,
+ "all_ok": true,
+ "vault_hmac_key_fingerprint_sha256_16": "4d58759bc2c850a3",
+ "vouchers_index_sha256": "6405e5f25ffab364029fb4309315035f4c7e808a4ee6ab273718f6da169db93d",
+ "observation_note": "金库凭证含 Canary 明文与逐请求摘要，留存 vault/vouchers/（第三方保管），不下发；本校验只重算 digest 与 HMAC 并比对索引。"
+}

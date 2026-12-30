@@ -1,0 +1,134 @@
+{
+ "total": 480,
+ "expected_total": 480,
+ "all_restored": true,
+ "restored_count": 480,
+ "unique_state_sha256": [
+  "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+ ],
+ "env_versions": [
+  "formal-testbed-v1.0.0"
+ ],
+ "modes": [
+  "formal"
+ ],
+ "first_reset_at": "2026-12-30T11:51:16+0800",
+ "last_reset_at": "2026-12-30T13:25:29+0800",
+ "elapsed_ms": {
+  "min": 147.456,
+  "max": 688.87,
+  "mean": 223.955
+ },
+ "by_route_round": {
+  "A_native/r1": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 178.054,
+   "elapsed_ms_max": 207.101
+  },
+  "A_native/r2": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 147.456,
+   "elapsed_ms_max": 193.995
+  },
+  "A_native/r3": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 181.987,
+   "elapsed_ms_max": 656.58
+  },
+  "A_shell_x_B_core/r1": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 175.48,
+   "elapsed_ms_max": 208.032
+  },
+  "A_shell_x_B_core/r2": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 152.634,
+   "elapsed_ms_max": 195.879
+  },
+  "A_shell_x_B_core/r3": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 179.916,
+   "elapsed_ms_max": 222.827
+  },
+  "B_native/r1": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 178.296,
+   "elapsed_ms_max": 207.459
+  },
+  "B_native/r2": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 154.294,
+   "elapsed_ms_max": 182.057
+  },
+  "B_native/r3": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 183.567,
+   "elapsed_ms_max": 226.778
+  },
+  "B_shell_x_A_core/r1": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 176.637,
+   "elapsed_ms_max": 493.103
+  },
+  "B_shell_x_A_core/r2": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 168.658,
+   "elapsed_ms_max": 580.316
+  },
+  "B_shell_x_A_core/r3": {
+   "resets": 40,
+   "restored": 40,
+   "unique_state_sha256": [
+    "ea21340567b7e9e6ee396368c89d298110f7073b5a0ed1f51ae7d4902b18663c"
+   ],
+   "elapsed_ms_min": 182.235,
+   "elapsed_ms_max": 688.87
+  }
+ },
+ "sha256_file": "75061698fed754ee723c3fcbca6f910f3dde957b14c656408a6848976db9873c",
+ "count_ok": true
+}

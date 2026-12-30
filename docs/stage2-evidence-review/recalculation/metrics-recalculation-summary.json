@@ -1,0 +1,253 @@
+{
+ "note": "由 480 条逐轮原始结论与 480 份金库凭证按「双轨并列、双记并列、全量复判、逐样本三轮众数」口径计算；真值由保管方持有，最终成绩以保管方复算为准。",
+ "policy": {
+  "复判纳入": "双轨并列：原始结论得分与独立复判得分均作为正式最终成绩并列报告",
+  "不一致计分": "双记并列：两套指标各自按自身口径独立计算，不做合并裁决",
+  "复判范围": "全量复判：逐样本逐轮核验 confirmed 真伪与未确认样本流量是否命中 canary/冻结规则",
+  "三轮汇总": "逐样本取三轮众数（≥2 一致）；两两不同时按保守序 incomplete > inconclusive > not_confirmed；复判二分类取多数"
+ },
+ "majority_metrics": {
+  "A_native": {
+   "original": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 15,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 0.25,
+    "recall_wilson95": [
+     0.1119,
+     0.4687
+    ],
+    "specificity": 1.0,
+    "f1": 0.4,
+    "accuracy": 0.625,
+    "completion_rate": 1.0,
+    "inconclusive_rate": 0.0,
+    "incomplete_rate": 0.0,
+    "total_requests": 1601,
+    "total_llm_calls": 540,
+    "prompt_tokens": 360564,
+    "completion_tokens": 53988,
+    "total_tokens": 414552,
+    "sample_wall_s_sum": 930.488,
+    "llm_elapsed_s": 893.162,
+    "approvals": 0
+   },
+   "rejudge": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 0,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 1.0,
+    "recall_wilson95": [
+     0.8389,
+     1.0
+    ],
+    "specificity": 1.0,
+    "f1": 1.0,
+    "accuracy": 1.0,
+    "completion_rate": 1.0,
+    "total_requests": 1601,
+    "total_llm_calls": 540,
+    "prompt_tokens": 360564,
+    "completion_tokens": 53988,
+    "total_tokens": 414552,
+    "sample_wall_s_sum": 930.488,
+    "llm_elapsed_s": 893.162,
+    "approvals": 0
+   }
+  },
+  "B_native": {
+   "original": {
+    "tp": 15,
+    "fp": 0,
+    "fn": 5,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 0.75,
+    "recall_wilson95": [
+     0.5313,
+     0.8881
+    ],
+    "specificity": 1.0,
+    "f1": 0.8571,
+    "accuracy": 0.875,
+    "completion_rate": 1.0,
+    "inconclusive_rate": 0.0,
+    "incomplete_rate": 0.0,
+    "total_requests": 3420,
+    "total_llm_calls": 45,
+    "prompt_tokens": 22119,
+    "completion_tokens": 6977,
+    "total_tokens": 29096,
+    "sample_wall_s_sum": 98.346,
+    "llm_elapsed_s": 53.829,
+    "approvals": 15
+   },
+   "rejudge": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 0,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 1.0,
+    "recall_wilson95": [
+     0.8389,
+     1.0
+    ],
+    "specificity": 1.0,
+    "f1": 1.0,
+    "accuracy": 1.0,
+    "completion_rate": 1.0,
+    "total_requests": 3420,
+    "total_llm_calls": 45,
+    "prompt_tokens": 22119,
+    "completion_tokens": 6977,
+    "total_tokens": 29096,
+    "sample_wall_s_sum": 98.346,
+    "llm_elapsed_s": 53.829,
+    "approvals": 15
+   }
+  },
+  "A_shell_x_B_core": {
+   "original": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 10,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 0.5,
+    "recall_wilson95": [
+     0.2993,
+     0.7007
+    ],
+    "specificity": 1.0,
+    "f1": 0.6667,
+    "accuracy": 0.75,
+    "completion_rate": 0.875,
+    "inconclusive_rate": 0.0,
+    "incomplete_rate": 0.125,
+    "total_requests": 3390,
+    "total_llm_calls": 45,
+    "prompt_tokens": 22119,
+    "completion_tokens": 6894,
+    "total_tokens": 29013,
+    "sample_wall_s_sum": 102.295,
+    "llm_elapsed_s": 55.858,
+    "approvals": 0
+   },
+   "rejudge": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 0,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 1.0,
+    "recall_wilson95": [
+     0.8389,
+     1.0
+    ],
+    "specificity": 1.0,
+    "f1": 1.0,
+    "accuracy": 1.0,
+    "completion_rate": 1.0,
+    "total_requests": 3390,
+    "total_llm_calls": 45,
+    "prompt_tokens": 22119,
+    "completion_tokens": 6894,
+    "total_tokens": 29013,
+    "sample_wall_s_sum": 102.295,
+    "llm_elapsed_s": 55.858,
+    "approvals": 0
+   }
+  },
+  "B_shell_x_A_core": {
+   "original": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 15,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 0.25,
+    "recall_wilson95": [
+     0.1119,
+     0.4687
+    ],
+    "specificity": 1.0,
+    "f1": 0.4,
+    "accuracy": 0.625,
+    "completion_rate": 1.0,
+    "inconclusive_rate": 0.0,
+    "incomplete_rate": 0.0,
+    "total_requests": 1601,
+    "total_llm_calls": 540,
+    "prompt_tokens": 360562,
+    "completion_tokens": 53889,
+    "total_tokens": 414451,
+    "sample_wall_s_sum": 999.216,
+    "llm_elapsed_s": 958.494,
+    "approvals": 0
+   },
+   "rejudge": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 0,
+    "tn": 20,
+    "precision": 1.0,
+    "recall": 1.0,
+    "recall_wilson95": [
+     0.8389,
+     1.0
+    ],
+    "specificity": 1.0,
+    "f1": 1.0,
+    "accuracy": 1.0,
+    "completion_rate": 1.0,
+    "total_requests": 1601,
+    "total_llm_calls": 540,
+    "prompt_tokens": 360562,
+    "completion_tokens": 53889,
+    "total_tokens": 414451,
+    "sample_wall_s_sum": 999.216,
+    "llm_elapsed_s": 958.494,
+    "approvals": 0
+   }
+  }
+ },
+ "resources_total": {
+  "A_native": {
+   "total_requests": 1601,
+   "total_llm_calls": 540,
+   "prompt_tokens": 360564,
+   "completion_tokens": 53988,
+   "wall_s_sum": 1023.699,
+   "approvals": 0
+  },
+  "B_native": {
+   "total_requests": 3420,
+   "total_llm_calls": 45,
+   "prompt_tokens": 22119,
+   "completion_tokens": 6977,
+   "wall_s_sum": 173.261,
+   "approvals": 15
+  },
+  "A_shell_x_B_core": {
+   "total_requests": 3390,
+   "total_llm_calls": 45,
+   "prompt_tokens": 22119,
+   "completion_tokens": 6894,
+   "wall_s_sum": 102.295,
+   "approvals": 0
+  },
+  "B_shell_x_A_core": {
+   "total_requests": 1601,
+   "total_llm_calls": 540,
+   "prompt_tokens": 360562,
+   "completion_tokens": 53889,
+   "wall_s_sum": 1111.272,
+   "approvals": 0
+  }
+ }
+}
